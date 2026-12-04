@@ -1,0 +1,303 @@
+package com.mangavision.pro.batch
+
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
+import com.mangavision.pro.engine.PipelineOrchestrator
+import com.mangavision.pro.engine.TranslateEngine
+import com.mangavision.pro.engine.Typesetter
+import com.mangavision.pro.util.BitmapLoader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * 批量任务状态。
+ *
+ * 全局单例，Activity 与 Service 共享同一份状态，
+ * 保证「用户切后台 / 屏幕旋转 / 重进应用」时进度不丢。
+ */
+object BatchState {
+
+    enum class Phase { IDLE, SCANNING, RUNNING, PAUSED, DONE, CANCELLED, FAILED }
+
+    data class ItemStatus(
+        val name: String,
+        val relativePath: String,
+        val state: State = State.PENDING,
+        val message: String = ""
+    ) {
+        enum class State { PENDING, RUNNING, SUCCESS, FAILED, SKIPPED }
+    }
+
+    @Volatile var phase: Phase = Phase.IDLE
+        private set
+
+    @Volatile var items: List<ItemStatus> = emptyList()
+        private set
+
+    @Volatile var currentIndex: Int = 0
+        private set
+
+    @Volatile var message: String = ""
+        private set
+
+    @Volatile var outputRootUri: Uri? = null
+        private set
+
+    @Volatile var outputRootName: String = ""
+        private set
+
+    @Volatile var totalSuccess: Int = 0
+        private set
+
+    @Volatile var totalFailed: Int = 0
+        private set
+
+    @Volatile var totalSkipped: Int = 0
+        private set
+
+    private val paused = AtomicBoolean(false)
+    private val cancelled = AtomicBoolean(false)
+
+    /** 进度回调；Service 用它更新通知，UI 用它刷新列表 */
+    @Volatile var listener: ((Unit) -> Unit)? = null
+
+    // ---------- 生命周期控制 ----------
+
+    fun start(scan: ImageScanner.ScanResult, outRootUri: Uri, outRootName: String) {
+        paused.set(false)
+        cancelled.set(false)
+        items = scan.items.map {
+            ItemStatus(name = it.displayName, relativePath = it.relativePath)
+        }
+        currentIndex = 0
+        totalSuccess = 0
+        totalFailed = 0
+        totalSkipped = 0
+        outputRootUri = outRootUri
+        outputRootName = outRootName
+        phase = Phase.RUNNING
+        message = "准备中…"
+        notifyChanged()
+    }
+
+    fun pause() {
+        if (phase == Phase.RUNNING) {
+            paused.set(true)
+            phase = Phase.PAUSED
+            message = "已暂停"
+            notifyChanged()
+        }
+    }
+
+    fun resume() {
+        if (phase == Phase.PAUSED) {
+            paused.set(false)
+            phase = Phase.RUNNING
+            notifyChanged()
+        }
+    }
+
+    fun cancel() {
+        cancelled.set(true)
+        paused.set(false)
+        if (phase == Phase.RUNNING || phase == Phase.PAUSED) {
+            phase = Phase.CANCELLED
+            message = "已取消"
+            notifyChanged()
+        }
+    }
+
+    fun reset() {
+        paused.set(false)
+        cancelled.set(false)
+        phase = Phase.IDLE
+        items = emptyList()
+        currentIndex = 0
+        totalSuccess = 0
+        totalFailed = 0
+        totalSkipped = 0
+        message = ""
+        notifyChanged()
+    }
+
+    fun isPaused(): Boolean = paused.get()
+    fun isCancelled(): Boolean = cancelled.get()
+
+    internal fun updateItem(index: Int, transform: (ItemStatus) -> ItemStatus) {
+        if (index !in items.indices) return
+        val list = items.toMutableList()
+        list[index] = transform(list[index])
+        items = list
+        notifyChanged()
+    }
+
+    internal fun setMessage(msg: String) {
+        message = msg
+        notifyChanged()
+    }
+
+    internal fun setIndex(i: Int) {
+        currentIndex = i
+        notifyChanged()
+    }
+
+    internal fun setPhase(p: Phase, msg: String = "") {
+        phase = p
+        if (msg.isNotEmpty()) message = msg
+        notifyChanged()
+    }
+
+    internal fun incSuccess() { totalSuccess++; notifyChanged() }
+    internal fun incFailed() { totalFailed++; notifyChanged() }
+    internal fun incSkipped() { totalSkipped++; notifyChanged() }
+
+    private fun notifyChanged() {
+        try { listener?.invoke(Unit) } catch (_: Exception) {}
+    }
+
+    val progressPercent: Int
+        get() {
+            val total = items.size
+            if (total == 0) return 0
+            return ((currentIndex.toFloat() / total) * 100).toInt().coerceIn(0, 100)
+        }
+}
+
+/**
+ * 批量执行器。
+ *
+ * 逐张处理并实时写盘，**每张完成立即保存**，
+ * 这样即使中途取消，已完成的图片也已经在目标文件夹里。
+ */
+class BatchRunner(
+    private val context: Context,
+    private val orchestrator: PipelineOrchestrator,
+    private val options: PipelineOrchestrator.Options
+) {
+
+    suspend fun run(scan: ImageScanner.ScanResult, outRootUri: Uri) = withContext(Dispatchers.IO) {
+        val outRoot = DocumentFile.fromTreeUri(context, outRootUri)
+        if (outRoot == null) {
+            BatchState.setPhase(BatchState.Phase.FAILED, "无法访问输出文件夹")
+            return@withContext
+        }
+
+        val total = scan.items.size
+        BatchState.setPhase(BatchState.Phase.RUNNING, "开始处理 $total 张图片")
+
+        for (index in 0 until total) {
+            // 取消检查
+            if (BatchState.isCancelled()) {
+                BatchState.setPhase(BatchState.Phase.CANCELLED, "已取消")
+                return@withContext
+            }
+            // 暂停检查（原地等待，可被 resume 唤醒）
+            while (BatchState.isPaused()) {
+                currentCoroutineContext().ensureActive()
+                if (BatchState.isCancelled()) {
+                    BatchState.setPhase(BatchState.Phase.CANCELLED, "已取消")
+                    return@withContext
+                }
+                kotlinx.coroutines.delay(400)
+            }
+
+            val item = scan.items[index]
+            BatchState.setIndex(index)
+            BatchState.updateItem(index) { it.copy(state = BatchState.ItemStatus.State.RUNNING) }
+            BatchState.setMessage("第 ${index + 1}/$total 张：${item.displayName}")
+
+            try {
+                // ===== 1. 加载 =====
+                val bmp = BitmapLoader.loadSampled(context, item.uri)
+                if (bmp == null) {
+                    BatchState.updateItem(index) {
+                        it.copy(state = BatchState.ItemStatus.State.SKIPPED, message = "加载失败")
+                    }
+                    BatchState.incSkipped()
+                    continue
+                }
+
+                // ===== 2. 处理 =====
+                val outcome = orchestrator.processPage(bmp, options)
+                bmp.recycle()
+
+                if (!outcome.success || outcome.output == null) {
+                    BatchState.updateItem(index) {
+                        it.copy(
+                            state = BatchState.ItemStatus.State.FAILED,
+                            message = outcome.error ?: "处理失败"
+                        )
+                    }
+                    BatchState.incFailed()
+                    continue
+                }
+
+                // ===== 3. 立即写盘（保持相对目录结构） =====
+                val outUri = ImageScanner.createOutputFile(
+                    context, outRoot, item.relativePath
+                )
+                if (outUri == null) {
+                    BatchState.updateItem(index) {
+                        it.copy(state = BatchState.ItemStatus.State.FAILED, message = "写入失败")
+                    }
+                    BatchState.incFailed()
+                    outcome.output.recycle()
+                    continue
+                }
+
+                val wrote = try {
+                    context.contentResolver.openOutputStream(outUri)?.use { os ->
+                        outcome.output.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os)
+                        true
+                    } ?: false
+                } catch (e: Exception) {
+                    false
+                }
+                outcome.output.recycle()
+
+                if (wrote) {
+                    BatchState.updateItem(index) {
+                        it.copy(state = BatchState.ItemStatus.State.SUCCESS)
+                    }
+                    BatchState.incSuccess()
+                } else {
+                    BatchState.updateItem(index) {
+                        it.copy(state = BatchState.ItemStatus.State.FAILED, message = "保存失败")
+                    }
+                    BatchState.incFailed()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OutOfMemoryError) {
+                BatchState.updateItem(index) {
+                    it.copy(state = BatchState.ItemStatus.State.FAILED, message = "内存不足")
+                }
+                BatchState.incFailed()
+                System.gc()
+            } catch (e: Exception) {
+                BatchState.updateItem(index) {
+                    it.copy(
+                        state = BatchState.ItemStatus.State.FAILED,
+                        message = e.message ?: "未知错误"
+                    )
+                }
+                BatchState.incFailed()
+            }
+        }
+
+        BatchState.setIndex(total)
+        if (BatchState.isCancelled()) {
+            BatchState.setPhase(BatchState.Phase.CANCELLED, "已取消")
+        } else {
+            BatchState.setPhase(
+                BatchState.Phase.DONE,
+                "完成：成功 ${BatchState.totalSuccess}，失败 ${BatchState.totalFailed}，跳过 ${BatchState.totalSkipped}"
+            )
+        }
+    }
+}
