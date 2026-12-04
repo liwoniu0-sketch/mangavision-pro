@@ -227,13 +227,33 @@ class BatchRunner(
                 bmp.recycle()
 
                 if (!outcome.success || outcome.output == null) {
-                    BatchState.updateItem(index) {
-                        it.copy(
-                            state = BatchState.ItemStatus.State.FAILED,
-                            message = outcome.error ?: "处理失败"
+                    // 重要：失败时仍会返回原图，不能当作空白页处理
+                    val msg = outcome.error ?: "处理失败"
+                    if (outcome.output != null) {
+                        // 有输出（原图兜底）→ 仍然写入磁盘，用户至少拿到未损坏的图
+                        val outUri0 = ImageScanner.createOutputFile(
+                            context, outRoot, item.relativePath
                         )
+                        if (outUri0 != null) {
+                            try {
+                                context.contentResolver.openOutputStream(outUri0)?.use { os ->
+                                    outcome.output.compress(
+                                        android.graphics.Bitmap.CompressFormat.PNG, 100, os
+                                    )
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        outcome.output.recycle()
+                        BatchState.updateItem(index) {
+                            it.copy(state = BatchState.ItemStatus.State.FAILED, message = msg)
+                        }
+                        BatchState.incFailed()
+                    } else {
+                        BatchState.updateItem(index) {
+                            it.copy(state = BatchState.ItemStatus.State.FAILED, message = msg)
+                        }
+                        BatchState.incFailed()
                     }
-                    BatchState.incFailed()
                     continue
                 }
 
@@ -261,8 +281,14 @@ class BatchRunner(
                 outcome.output.recycle()
 
                 if (wrote) {
+                    // 记录诊断统计，便于定位"识别到了但没画上"这类问题
+                    val s = outcome.stats
+                    val diag = "识别${s.detected} 块${s.blocks} 译${s.translated} 画${s.drawn}"
                     BatchState.updateItem(index) {
-                        it.copy(state = BatchState.ItemStatus.State.SUCCESS)
+                        it.copy(
+                            state = BatchState.ItemStatus.State.SUCCESS,
+                            message = diag
+                        )
                     }
                     BatchState.incSuccess()
                 } else {

@@ -40,8 +40,11 @@ class TranslateEngine {
     )
 
     /**
-     * 翻译一批文本。分批是为了减少请求数并保持上下文。
+     * 翻译一批文本。
+     *
      * 返回与入参一一对应的译文列表，长度必然相等。
+     * 任何引擎全部失败时回落原文（绝不返回空串），
+     * 调用方通过比对 translation != original 判断是否真正翻译成功。
      */
     suspend fun translateBatch(
         texts: List<String>,
@@ -61,23 +64,32 @@ class TranslateEngine {
 
             // 1) LLM（质量最优）
             if (cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()) {
-                translated = tryLlm(src, sourceLang, cfg)
+                translated = retryOnce { tryLlm(src, sourceLang, cfg) }
             }
 
             // 2) Google 免费接口
             if (translated.isNullOrBlank()) {
-                translated = tryGoogleFree(src, sourceLang, cfg.targetIso)
+                translated = retryOnce { tryGoogleFree(src, sourceLang, cfg.targetIso) }
             }
 
             // 3) Edge 免费接口
             if (translated.isNullOrBlank()) {
-                translated = tryEdgeFree(src, sourceLang, cfg.targetIso)
+                translated = retryOnce { tryEdgeFree(src, sourceLang, cfg.targetIso) }
             }
 
             // 4) 全部失败 → 保留原文（绝不返回空）
-            result[i] = translated?.takeIf { it.isNotBlank() } ?: src
+            val finalText = translated?.trim()?.takeIf { it.isNotBlank() } ?: src
+            result[i] = finalText
         }
         result
+    }
+
+    /** 失败重试一次：网络抖动是最常见原因，重试能显著提升成功率 */
+    private inline fun retryOnce(block: () -> String?): String? {
+        val first = try { block() } catch (e: Exception) { null }
+        if (!first.isNullOrBlank()) return first
+        try { Thread.sleep(250) } catch (_: InterruptedException) {}
+        return try { block() } catch (e: Exception) { null }
     }
 
     // ---------- Google 免费接口 ----------
