@@ -6,6 +6,12 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
+# 关键：GITHUB_TOKEN 默认无写权限，必须显式声明，
+# 否则 "Publish APK to repo for CDN" 步骤的 git push 会失败。
+permissions:
+  contents: write
+  actions: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -68,22 +74,30 @@ jobs:
       # 目的：让 jsDelivr / fastly / gcore 三个 CDN 能够加速分发。
       # 这些 CDN 均以 GitHub 仓库路径为源，APK 不进仓库则 CDN 返回 404。
       - name: Publish APK to repo for CDN
+        # 失败不阻断构建（APK 已作为 artifact 上传，可手动补传）
+        continue-on-error: true
         run: |
+          set -x
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          echo "找到 APK: $APK"
           VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle)
           echo "版本: $VERSION"
+
           mkdir -p apk
           cp "$APK" "apk/MangaVisionPro-v${VERSION}.apk"
-          # 同时维护一个 latest 别名，方便固定链接
           cp "$APK" "apk/latest.apk"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add apk/
+          git add -f apk/
+          git status --short
+
           if git diff --staged --quiet; then
             echo "APK 无变化，跳过提交"
           else
             git commit -m "chore: publish apk v${VERSION} for CDN [skip ci]"
-            git push
-            echo "已提交 APK 到仓库，CDN 将在几分钟内生效"
+            # 拉取远端最新再压入，避免 non-fast-forward
+            git pull --rebase origin main || true
+            git push origin HEAD:main
+            echo "已推送到仓库，CDN 将在几分钟内同步"
           fi
