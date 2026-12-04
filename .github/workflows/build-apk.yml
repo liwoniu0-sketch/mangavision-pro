@@ -63,3 +63,27 @@ jobs:
           name: mangavision-pro-apk
           path: app/build/outputs/apk/release/*.apk
           retention-days: 30
+
+      # ===== 关键：把 APK 提交到仓库 apk/ 目录 =====
+      # 目的：让 jsDelivr / fastly / gcore 三个 CDN 能够加速分发。
+      # 这些 CDN 均以 GitHub 仓库路径为源，APK 不进仓库则 CDN 返回 404。
+      - name: Publish APK to repo for CDN
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          VERSION=$(grep -oP 'versionName "\K[^"]+' app/build.gradle)
+          echo "版本: $VERSION"
+          mkdir -p apk
+          cp "$APK" "apk/MangaVisionPro-v${VERSION}.apk"
+          # 同时维护一个 latest 别名，方便固定链接
+          cp "$APK" "apk/latest.apk"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apk/
+          if git diff --staged --quiet; then
+            echo "APK 无变化，跳过提交"
+          else
+            git commit -m "chore: publish apk v${VERSION} for CDN [skip ci]"
+            git push
+            echo "已提交 APK 到仓库，CDN 将在几分钟内生效"
+          fi

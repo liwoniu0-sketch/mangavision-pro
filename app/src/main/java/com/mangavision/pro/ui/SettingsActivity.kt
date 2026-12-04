@@ -13,6 +13,7 @@ import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
 import com.mangavision.pro.engine.EngineCatalog
 import com.mangavision.pro.engine.TranslateEngine
+import com.mangavision.pro.update.ApkDownloader
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -240,38 +241,85 @@ class SettingsActivity : AppCompatActivity() {
                 .setTitle("发现新版本 v${info.versionName} $sizeText")
                 .setMessage(info.notes.take(600).ifBlank { "包含功能优化与问题修复" })
                 .setPositiveButton("立即更新") { _, _ ->
-                    val id = UpdateChecker.download(this@SettingsActivity, info)
-                    if (id != null) {
-                        Toast.makeText(
-                            this@SettingsActivity,
-                            "已开始下载，请在通知栏查看进度",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        // DownloadManager 失败时回退到浏览器
-                        Toast.makeText(
-                            this@SettingsActivity,
-                            "系统下载器不可用，改用浏览器下载",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        try {
-                            startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(info.apkUrl)
-                                )
-                            )
-                        } catch (_: Exception) {
-                            Toast.makeText(
-                                this@SettingsActivity,
-                                "无法打开下载链接，请手动访问 Release 页面",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
+                    startMultiSourceDownload(info)
                 }
                 .setNegativeButton("稍后", null)
                 .show()
+        }
+    }
+
+    /**
+     * 多源下载：国内 Gitee 镜像优先，GitHub 兜底，失败自动换源。
+     */
+    private fun startMultiSourceDownload(info: UpdateChecker.ReleaseInfo) {
+        val fileName = "MangaVisionPro-${info.versionName}.apk"
+        binding.btnCheckUpdate.isEnabled = false
+        binding.btnCheckUpdate.text = "下载中 0%"
+        showResult("正在下载 v${info.versionName}\n自动尝试多个源，哪个通用哪个…")
+
+        lifecycleScope.launch {
+            val result = ApkDownloader.download(
+                context = this@SettingsActivity,
+                version = info.versionName,
+                fileName = fileName
+            ) { done, total, sourceName ->
+                val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                runOnUiThread {
+                    binding.btnCheckUpdate.text = "下载中 $pct%"
+                    showResult(
+                        "正在下载 v${info.versionName}\n" +
+                            "源：$sourceName\n" +
+                            "进度：${"%.1f".format(done / 1024f / 1024f)}" +
+                            " / ${"%.1f".format(total / 1024f / 1024f)} MB ($pct%)"
+                    )
+                }
+            }
+
+            binding.btnCheckUpdate.isEnabled = true
+            binding.btnCheckUpdate.text = getString(com.mangavision.pro.R.string.btn_check_update)
+
+            when (result) {
+                is ApkDownloader.Result.Success -> {
+                    showResult("✅ 下载完成\n源：${result.sourceName}\n已通过 APK 完整性校验")
+                    AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("下载完成")
+                        .setMessage("已通过完整性校验，是否立即安装？")
+                        .setPositiveButton("安装") { _, _ ->
+                            ApkDownloader.install(this@SettingsActivity, result.file)
+                        }
+                        .setNegativeButton("稍后", null)
+                        .show()
+                }
+                is ApkDownloader.Result.Failure -> {
+                    showResult(
+                        "❌ ${result.message}\n已尝试：${result.triedSources.joinToString("、")}\n\n" +
+                            "建议：\n" +
+                            "· 切换 Wi-Fi / 移动网络后重试\n" +
+                            "· 或点下方「用浏览器打开」手动下载"
+                    )
+                    AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("自动下载失败")
+                        .setMessage("所有下载源均失败，是否用浏览器直接打开下载页？")
+                        .setPositiveButton(「用浏览器打开」) { _, _ ->
+                            try {
+                                startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(info.apkUrl)
+                                    )
+                                )
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    this@SettingsActivity,
+                                    "无法打开浏览器",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
         }
     }
 }
