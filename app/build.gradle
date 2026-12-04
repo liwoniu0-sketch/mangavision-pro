@@ -11,8 +11,8 @@ android {
         applicationId "com.mangavision.pro"
         minSdk 24
         targetSdk 35
-        versionCode 2
-        versionName "2.1.0"
+        versionCode 3
+        versionName "2.2.0"
 
         ndk {
             // 单架构，控制体积；覆盖 95%+ 现役设备
@@ -54,6 +54,7 @@ android {
 
     buildFeatures {
         viewBinding true
+        buildConfig true
     }
 
     packaging {

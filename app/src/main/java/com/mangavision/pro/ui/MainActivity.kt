@@ -1,5 +1,6 @@
 package com.mangavision.pro.ui
 
+import android.content.BroadcastReceiver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -9,14 +10,19 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.batch.BatchState
 import com.mangavision.pro.batch.ImageScanner
 import com.mangavision.pro.databinding.ActivityMainBinding
 import com.mangavision.pro.service.BatchService
 import com.mangavision.pro.service.PendingScanHolder
+import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,9 +41,11 @@ class MainActivity : AppCompatActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var refreshPending = false
 
-    // ---------- 结果回调 ----------
+    private var downloadReceiver: BroadcastReceiver? = null
+    private var pendingVersion: String = ""
 
-    /** 选择文件夹（递归读取内部图片） */
+    // ---------- 选择器 ----------
+
     private val pickFolder = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -46,7 +54,6 @@ class MainActivity : AppCompatActivity() {
         doScanFolder(uri)
     }
 
-    /** 多选图片 */
     private val pickImages = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
@@ -55,47 +62,77 @@ class MainActivity : AppCompatActivity() {
         doScanMultiple(uris)
     }
 
-    /** 选择导出文件夹 */
     private val pickOutput = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         persistPermission(uri)
         outputUri = uri
-        outputName = uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')
-            ?.ifBlank { "已选文件夹" } ?: "已选文件夹"
+        outputName = resolveDisplayName(uri)
         prefs.lastOutputUri = uri.toString()
         prefs.lastOutputName = outputName
         updateOutputLabel()
-        refreshStartButton()
+        refreshUi()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // 关键修复：让系统知道我们要自己处理 insets，避免内容被状态栏覆盖
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         prefs = Prefs(this)
+
+        applyWindowInsets()
 
         adapter = TaskAdapter()
         binding.recyclerTasks.layoutManager = LinearLayoutManager(this)
         binding.recyclerTasks.adapter = adapter
 
-        // 恢复上次的导出目录
         val savedOut = prefs.lastOutputUri
         if (savedOut.isNotBlank()) {
             outputUri = Uri.parse(savedOut)
             outputName = prefs.lastOutputName.ifBlank { "上次的文件夹" }
         }
         updateOutputLabel()
+        binding.textVersion.text = "v${BuildConfig.VERSION_NAME}"
 
         setupListeners()
         refreshUi()
+        checkUpdateOnLaunch()
+    }
 
-        // 重新进入时如果任务还在跑，继续显示进度
-        if (BatchState.phase == BatchState.Phase.RUNNING ||
-            BatchState.phase == BatchState.Phase.PAUSED
-        ) {
-            scanResult = null
+    /**
+     * 状态栏 inset 修复 —— 这是「右上角设置点不到」的根因修复。
+     *
+     * Android 15/16 + targetSdk 35 强制 edge-to-edge，
+     * 内容会绘制到状态栏下面。若不主动加 padding，
+     * 顶部的按钮就会被系统状态栏盖住，点击事件被状态栏拦截。
+     */
+    private fun applyWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.cardHeader) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            // 顶部补状态栏高度，左右补刘海/圆角安全区
+            v.updatePadding(
+                left = bars.left,
+                top = bars.top,
+                right = bars.right
+            )
+            insets
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomBar) { v, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.updatePadding(
+                left = nav.left,
+                right = nav.right,
+                bottom = nav.bottom
+            )
+            insets
         }
     }
 
@@ -111,8 +148,14 @@ class MainActivity : AppCompatActivity() {
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
-        binding.outputRow.setOnClickListener { pickOutput.launch(null) }
-
+        binding.btnUpdate.setOnClickListener { manualCheckUpdate() }
+        binding.outputRow.setOnClickListener {
+            if (isBusy()) {
+                showToast("任务进行中，暂不能切换导出目录")
+                return@setOnClickListener
+            }
+            pickOutput.launch(null)
+        }
         binding.btnStart.setOnClickListener { startBatch() }
 
         binding.btnPause.setOnClickListener {
@@ -134,6 +177,83 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("继续翻译", null)
                 .show()
+        }
+    }
+
+    // ---------- 更新 ----------
+
+    private fun checkUpdateOnLaunch() {
+        lifecycleScope.launch {
+            val info = UpdateChecker.check(BuildConfig.VERSION_NAME) ?: return@launch
+            binding.btnUpdate.visibility = View.VISIBLE
+            binding.textUpdateBadge.text = "发现 v${info.versionName}"
+            showUpdateDialog(info, silent = true)
+        }
+    }
+
+    private fun manualCheckUpdate() {
+        lifecycleScope.launch {
+            binding.btnUpdate.visibility = View.VISIBLE
+            binding.textUpdateBadge.text = "检查中…"
+            val info = UpdateChecker.check(BuildConfig.VERSION_NAME)
+            if (info == null) {
+                binding.textUpdateBadge.text = "已是最新"
+                binding.btnUpdate.visibility = View.GONE
+                showToast("已是最新版本 v${BuildConfig.VERSION_NAME}")
+            } else {
+                binding.textUpdateBadge.text = "发现 v${info.versionName}"
+                showUpdateDialog(info, silent = false)
+            }
+        }
+    }
+
+    private fun showUpdateDialog(info: UpdateChecker.ReleaseInfo, silent: Boolean) {
+        val sizeText = if (info.sizeBytes > 0)
+            "（${"%.1f".format(info.sizeBytes / 1024f / 1024f)} MB）" else ""
+
+        val notes = info.notes
+            .replace(Regex("^#+\\s*", RegexOption.MULTILINE), "")
+            .trim()
+            .take(600)
+            .ifBlank { "包含功能优化与问题修复" }
+
+        AlertDialog.Builder(this)
+            .setTitle("发现新版本 v${info.versionName} $sizeText")
+            .setMessage(notes)
+            .setPositiveButton("立即更新") { _, _ -> startDownload(info) }
+            .setNegativeButton("稍后", null)
+            .show()
+    }
+
+    private fun startDownload(info: UpdateChecker.ReleaseInfo) {
+        pendingVersion = info.versionName
+        val id = UpdateChecker.download(this, info)
+        if (id == null) {
+            // DownloadManager 失败则退回浏览器
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)))
+            } catch (_: Exception) {
+                showToast("下载失败，请手动访问 Release 页面")
+            }
+            return
+        }
+        registerDownloadReceiver()
+        showToast("已开始下载，完成时会提示安装")
+    }
+
+    private fun registerDownloadReceiver() {
+        if (downloadReceiver != null) return
+        downloadReceiver = UpdateChecker.registerDownloadReceiver(this) { fileName ->
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("下载完成")
+                    .setMessage("新版本已下载，是否立即安装？")
+                    .setPositiveButton("安装") { _, _ ->
+                        UpdateChecker.installApk(this, fileName)
+                    }
+                    .setNegativeButton("稍后", null)
+                    .show()
+            }
         }
     }
 
@@ -165,34 +285,29 @@ class MainActivity : AppCompatActivity() {
         }
         scanResult = result
 
-        // 把扫描结果同步到状态机，让列表立刻可见
-        BatchState.reset()
         val statuses = result.items.map {
             BatchState.ItemStatus(name = it.displayName, relativePath = it.relativePath)
         }
-        // 直接用一个轻量方式填充预览列表
         previewItems = statuses
         adapter.submit(statuses)
         binding.layoutEmpty.visibility = View.GONE
         binding.recyclerTasks.visibility = View.VISIBLE
 
-        val extra = buildString {
-            append("共 ${result.items.size} 张图片")
-            if (result.truncated) append("（已达上限，部分未加载）")
+        val msg = buildString {
+            append("已载入 ${result.items.size} 张图片")
+            if (result.truncated) append("（已达数量上限）")
         }
-        showToast(extra)
+        showToast(msg)
 
-        // 文件夹模式：自动把源文件夹的父级作为输出建议
-        if (result.isFolder && outputUri == null) {
-            binding.textOutputDir.text = "请选择导出文件夹（需手动指定）"
+        if (outputUri == null) {
+            showToast("请点击顶部选择导出文件夹")
         }
         refreshUi()
     }
 
-    /** 仅用于扫描后的列表预览，未开始任务时不走服务 */
     private var previewItems: List<BatchState.ItemStatus> = emptyList()
 
-    // ---------- 启动批量 ----------
+    // ---------- 启动 ----------
 
     private fun startBatch() {
         val scan = scanResult ?: run {
@@ -209,32 +324,31 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        // 把扫描结果交给 Service
+        previewItems = emptyList()
         PendingScanHolder.put(scan)
         BatchState.start(scan, out, outputName)
         BatchService.start(this, out)
 
         refreshUi()
-        showToast("已开始后台批量汉化，可切到后台运行")
+        showToast("已开始后台汉化，可切到后台或锁屏")
     }
 
-    // ---------- UI 刷新 ----------
+    // ---------- UI ----------
 
     private fun refreshUi() {
         val phase = BatchState.phase
         val hasItems = scanResult != null || BatchState.items.isNotEmpty()
         val running = phase == BatchState.Phase.RUNNING || phase == BatchState.Phase.PAUSED
 
-        // 进度卡片
         if (phase != BatchState.Phase.IDLE && BatchState.items.isNotEmpty()) {
             binding.cardProgress.visibility = View.VISIBLE
             binding.textProgressTitle.text = when (phase) {
-                BatchState.Phase.RUNNING -> "正在汉化"
-                BatchState.Phase.PAUSED -> "已暂停"
-                BatchState.Phase.DONE -> "全部完成"
-                BatchState.Phase.CANCELLED -> "已取消"
-                BatchState.Phase.FAILED -> "任务失败"
-                else -> "准备中"
+                BatchState.Phase.RUNNING -> getString(com.mangavision.pro.R.string.progress_running)
+                BatchState.Phase.PAUSED -> getString(com.mangavision.pro.R.string.progress_paused)
+                BatchState.Phase.DONE -> getString(com.mangavision.pro.R.string.progress_done)
+                BatchState.Phase.CANCELLED -> getString(com.mangavision.pro.R.string.progress_cancelled)
+                BatchState.Phase.FAILED -> getString(com.mangavision.pro.R.string.progress_failed)
+                else -> getString(com.mangavision.pro.R.string.progress_preparing)
             }
             val pct = BatchState.progressPercent
             binding.textProgressPercent.text = "$pct%"
@@ -245,13 +359,14 @@ class MainActivity : AppCompatActivity() {
                 append(" · 失败 ${BatchState.totalFailed}")
                 if (BatchState.totalSkipped > 0) append(" · 跳过 ${BatchState.totalSkipped}")
                 if (BatchState.message.isNotBlank()) {
-                    append("\n")
-                    append(BatchState.message)
+                    append("\n"); append(BatchState.message)
                 }
             }
 
             binding.btnPause.visibility = if (running) View.VISIBLE else View.GONE
-            binding.btnPause.text = if (phase == BatchState.Phase.PAUSED) "继续" else "暂停"
+            binding.btnPause.text = if (phase == BatchState.Phase.PAUSED)
+                getString(com.mangavision.pro.R.string.btn_resume)
+            else getString(com.mangavision.pro.R.string.btn_pause)
             binding.btnCancel.visibility = if (running) View.VISIBLE else View.GONE
 
             adapter.submit(BatchState.items)
@@ -267,28 +382,37 @@ class MainActivity : AppCompatActivity() {
             binding.layoutEmpty.visibility = View.VISIBLE
         }
 
-        // 按钮可用性
         binding.btnPickFolder.isEnabled = !running
         binding.btnPickImages.isEnabled = !running
         binding.btnStart.isEnabled = hasItems && outputUri != null && !running
-        binding.btnStart.alpha = if (binding.btnStart.isEnabled) 1f else 0.5f
+        binding.btnStart.alpha = if (binding.btnStart.isEnabled) 1f else 0.55f
     }
-
-    private fun refreshStartButton() = refreshUi()
 
     private fun updateOutputLabel() {
         binding.textOutputDir.text =
-            if (outputUri == null) "未选择（点击选择）" else outputName
+            if (outputUri == null) getString(com.mangavision.pro.R.string.output_unset)
+            else outputName
     }
 
     private fun isBusy() = BatchState.phase == BatchState.Phase.RUNNING ||
         BatchState.phase == BatchState.Phase.PAUSED
 
+    /** 从 tree uri 推断可读名称 */
+    private fun resolveDisplayName(uri: Uri): String {
+        return try {
+            val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+            val name = docId.substringAfterLast(':').substringAfterLast('/')
+            if (name.isBlank()) "已选文件夹" else name
+        } catch (e: Exception) {
+            uri.lastPathSegment?.substringAfterLast(':')?.substringAfterLast('/')?.ifBlank { "已选文件夹" }
+                ?: "已选文件夹"
+        }
+    }
+
     // ---------- 生命周期 ----------
 
     override fun onResume() {
         super.onResume()
-        // 注册状态监听：后台线程更新 → 主线程合并刷新
         BatchState.listener = {
             if (!refreshPending) {
                 refreshPending = true
@@ -303,19 +427,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        // 只移除 UI 的监听，Service 自己会设回来
         BatchState.listener = null
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        downloadReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        downloadReceiver = null
     }
 
     private fun persistPermission(uri: Uri) {
         try {
             contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         } catch (_: SecurityException) {
-            // 部分来源不支持持久授权，忽略
+        } catch (_: Exception) {
         }
     }
 

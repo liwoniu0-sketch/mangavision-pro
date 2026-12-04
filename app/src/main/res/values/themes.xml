@@ -2,8 +2,15 @@
 <resources>
     <style name="Theme.MangaVisionPro" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/brand_primary</item>
+        <item name="colorPrimaryVariant">@color/brand_primary_dark</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondary">@color/brand_dark</item>
         <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="android:windowBackground">@color/bg_page</item>
+        <!-- 状态栏透明，由代码按 inset 处理，避免内容被遮挡 -->
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/bg_page</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

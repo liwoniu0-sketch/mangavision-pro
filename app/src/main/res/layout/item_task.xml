@@ -1,74 +1,81 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:background="#FFFFFF"
-    android:paddingStart="12dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="11dp"
-    android:paddingBottom="11dp"
-    android:layout_marginStart="10dp"
-    android:layout_marginEnd="10dp"
+    android:layout_marginStart="12dp"
+    android:layout_marginEnd="12dp"
     android:layout_marginTop="5dp"
     android:layout_marginBottom="5dp"
-    android:elevation="1dp">
+    app:cardCornerRadius="14dp"
+    app:cardElevation="1dp"
+    app:cardBackgroundColor="#FFFFFF">
 
-    <!-- 状态指示灯 -->
-    <View
-        android:id="@+id/dotState"
-        android:layout_width="9dp"
-        android:layout_height="9dp"
-        android:background="@drawable/bg_dot_pending" />
-
-    <!-- 序号 -->
-    <TextView
-        android:id="@+id/textIndex"
-        android:layout_width="30dp"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:text="1"
-        android:textSize="11sp"
-        android:textColor="#999999"
-        android:layout_marginStart="6dp" />
-
-    <!-- 文件名 + 路径 -->
     <LinearLayout
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="13dp"
+        android:paddingBottom="13dp">
 
-        <TextView
-            android:id="@+id/textName"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="image.jpg"
-            android:textSize="14sp"
-            android:textColor="@color/text_primary"
-            android:maxLines="1"
-            android:ellipsize="middle" />
+        <!-- 状态圆点 -->
+        <View
+            android:id="@+id/dotState"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:background="@drawable/bg_dot_pending" />
 
+        <!-- 序号 -->
         <TextView
-            android:id="@+id/textPath"
-            android:layout_width="match_parent"
+            android:id="@+id/textIndex"
+            android:layout_width="34dp"
             android:layout_height="wrap_content"
-            android:text=""
+            android:gravity="center"
+            android:text="1"
             android:textSize="11sp"
-            android:textColor="#999999"
-            android:maxLines="1"
-            android:ellipsize="middle"
-            android:layout_marginTop="2dp" />
-    </LinearLayout>
+            android:textColor="#BBBBBB"
+            android:layout_marginStart="8dp" />
 
-    <!-- 状态文字 -->
-    <TextView
-        android:id="@+id/textState"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="待处理"
-        android:textSize="11sp"
-        android:textColor="#AAAAAA"
-        android:layout_marginStart="8dp" />
-</LinearLayout>
+        <!-- 文件名 + 子目录 -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/textName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="image.jpg"
+                android:textSize="14sp"
+                android:textColor="@color/text_primary"
+                android:maxLines="1"
+                android:ellipsize="middle" />
+
+            <TextView
+                android:id="@+id/textPath"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text=""
+                android:textSize="11sp"
+                android:textColor="#AAAAAA"
+                android:maxLines="1"
+                android:ellipsize="middle"
+                android:layout_marginTop="3dp" />
+        </LinearLayout>
+
+        <!-- 状态 -->
+        <TextView
+            android:id="@+id/textState"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/state_pending"
+            android:textSize="11sp"
+            android:textColor="#BBBBBB"
+            android:layout_marginStart="10dp" />
+    </LinearLayout>
+</androidx.cardview.widget.CardView>
