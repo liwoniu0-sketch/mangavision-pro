@@ -147,6 +147,43 @@
                     android:layout_marginTop="12dp"
                     android:text="@string/btn_test_llm" />
 
+                <!-- 敏感词测试（本版特色） -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestSensitive"
+                    style="@style/Btn.Neutral"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/btn_test_sensitive" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/test_sensitive_desc"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_hint"
+                    android:layout_marginTop="4dp" />
+
+                <!-- 自建中转 -->
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/layoutRelay"
+                    style="@style/Til.Boxed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/relay_url"
+                    app:helperText="@string/relay_url_hint"
+                    app:helperTextEnabled="true"
+                    android:layout_marginTop="12dp">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editRelay"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="textUri"
+                        android:textSize="13sp"
+                        android:textColor="@color/text_primary" />
+                </com.google.android.material.textfield.TextInputLayout>
+
                 <!-- 测试结果 -->
                 <TextView
                     android:id="@+id/textTestResult"

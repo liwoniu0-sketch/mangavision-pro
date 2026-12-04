@@ -52,11 +52,18 @@ object EngineCatalog {
             "按 Unicode 统计自动选择中文/日文/韩文/拉丁脚本", offline = true
         ),
 
-        /** OCR.space 免费在线：兜底 */
+        /** OCR.space 免费在线：多 Key 轮询 */
         OCRSPACE(
-            "ocrspace", "OCR.space 免费在线",
-            "云端识别，需网络；免费额度有限，作为离线失败的兜底",
-            offline = false, needsKey = true
+            "ocrspace", "OCR.space 免费在线（多Key轮询）",
+            "云端识别，内置多个免费 Key 自动轮换；作为离线失败的兜底",
+            offline = false
+        ),
+
+        /** OCR.space + ML Kit 双引擎交叉验证 */
+        HYBRID(
+            "hybrid", "混合模式（本地+云端）",
+            "先 ML Kit 本地识别，结果太少时自动用 OCR.space 补漏；准确率最高但最慢",
+            offline = false
         );
 
         companion object {

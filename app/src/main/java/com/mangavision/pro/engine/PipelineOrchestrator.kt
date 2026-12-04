@@ -96,12 +96,29 @@ class PipelineOrchestrator(
 
             when (options.ocrProvider) {
                 EngineCatalog.OcrProvider.OCRSPACE -> {
-                    // 在线兜底引擎
+                    // 纯在线引擎
                     val srcLang = options.sourceLang ?: Lang.JAPANESE
                     recognized = ocrSpaceEngine.recognize(
                         original, options.ocrSpaceKey, srcLang
                     )
                     detectedLang = srcLang
+                }
+                EngineCatalog.OcrProvider.HYBRID -> {
+                    // 先本地，再用云端补漏
+                    val srcLang = options.sourceLang ?: Lang.JAPANESE
+                    val local = ocrEngine.recognize(original, srcLang, null)
+                    val localBoxes = local.first
+                    // 本地识别结果过少（<3 处）时认为漏检，用云端补
+                    if (localBoxes.size < 3) {
+                        val cloud = ocrSpaceEngine.recognize(
+                            original, options.ocrSpaceKey, srcLang
+                        )
+                        // 云端结果更多则采用云端
+                        recognized = if (cloud.size > localBoxes.size) cloud else localBoxes
+                    } else {
+                        recognized = localBoxes
+                    }
+                    detectedLang = local.second
                 }
                 else -> {
                     // ML Kit 离线：显式指定脚本或自动判别

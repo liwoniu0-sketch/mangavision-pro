@@ -24,6 +24,11 @@ class Prefs(context: Context) {
         get() = sp.getString("llm_model", "deepseek-chat") ?: "deepseek-chat"
         set(v) = sp.edit().putString("llm_model", v).apply()
 
+    /** 自建中转服务地址（可选） */
+    var relayUrl: String
+        get() = sp.getString("relay_url", "") ?: ""
+        set(v) = sp.edit().putString("relay_url", v).apply()
+
     /** 用户选择的翻译引擎 */
     var translateProviderId: String
         get() = sp.getString("translate_provider", "auto") ?: "auto"
