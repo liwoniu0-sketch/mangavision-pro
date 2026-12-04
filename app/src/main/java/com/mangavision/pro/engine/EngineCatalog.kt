@@ -123,7 +123,9 @@ object EngineCatalog {
         OcrProvider.MLKIT_JAPANESE -> "japanese"
         OcrProvider.MLKIT_KOREAN -> "korean"
         OcrProvider.MLKIT_LATIN -> "latin"
-        OcrProvider.AUTO, OcrProvider.OCRSPACE -> null
+        OcrProvider.AUTO,
+        OcrProvider.OCRSPACE,
+        OcrProvider.HYBRID -> null
     }
 
     /** 把 OCR 引擎映射到预设语种（用于翻译源语言） */
