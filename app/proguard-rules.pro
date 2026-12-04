@@ -1,0 +1,2 @@
+-keep class com.mangavision.pro.** { *; }
+-dontwarn org.jetbrains.annotations.**

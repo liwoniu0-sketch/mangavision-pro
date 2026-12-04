@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">漫画汉化 Pro</string>
+    <string name="btn_pick_image">选择图片</string>
+    <string name="btn_translate">开始汉化</string>
+    <string name="btn_export">导出</string>
+    <string name="toggle_original">原图</string>
+    <string name="toggle_translated">译文</string>
+    <string name="hint_empty">点击下方按钮导入漫画图片，自动识别并汉化</string>
+    <string name="status_idle">就绪</string>
+    <string name="status_processing">处理中…</string>
+    <string name="status_done">完成</string>
+    <string name="settings_title">设置</string>
+    <string name="llm_api_url">LLM 接口地址（可选）</string>
+    <string name="llm_api_key">LLM API Key（可选）</string>
+    <string name="llm_model">模型名（可选）</string>
+    <string name="vertical_output">竖排输出</string>
+</resources>
