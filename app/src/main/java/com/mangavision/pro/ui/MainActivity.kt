@@ -106,18 +106,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 状态栏 inset 修复 —— 这是「右上角设置点不到」的根因修复。
+     * 状态栏 inset 修复。
      *
-     * Android 15/16 + targetSdk 35 强制 edge-to-edge，
-     * 内容会绘制到状态栏下面。若不主动加 padding，
-     * 顶部的按钮就会被系统状态栏盖住，点击事件被状态栏拦截。
+     * 上一版失败原因：把 listener 加在了 CardView 上，
+     * CardView 作为 FrameLayout 子类，其 padding 不参与子 View 的布局分发，
+     * 导致按钮仍被状态栏覆盖。现在顶栏和底栏都是普通 LinearLayout，padding 会正确生效。
      */
     private fun applyWindowInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(binding.cardHeader) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(binding.headerBar) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            // 顶部补状态栏高度，左右补刘海/圆角安全区
             v.updatePadding(
                 left = bars.left,
                 top = bars.top,
@@ -150,6 +149,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
         binding.btnUpdate.setOnClickListener { manualCheckUpdate() }
+        binding.btnUpdate.visibility = View.GONE
         binding.outputRow.setOnClickListener {
             if (isBusy()) {
                 showToast("任务进行中，暂不能切换导出目录")
@@ -187,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val info = UpdateChecker.check(BuildConfig.VERSION_NAME) ?: return@launch
             binding.btnUpdate.visibility = View.VISIBLE
-            binding.textUpdateBadge.text = "发现 v${info.versionName}"
+            binding.btnUpdate.text = "发现 v${info.versionName}"
             showUpdateDialog(info, silent = true)
         }
     }
@@ -195,14 +195,14 @@ class MainActivity : AppCompatActivity() {
     private fun manualCheckUpdate() {
         lifecycleScope.launch {
             binding.btnUpdate.visibility = View.VISIBLE
-            binding.textUpdateBadge.text = "检查中…"
+            binding.btnUpdate.text = "检查中…"
             val info = UpdateChecker.check(BuildConfig.VERSION_NAME)
             if (info == null) {
-                binding.textUpdateBadge.text = "已是最新"
+                binding.btnUpdate.text = "已是最新"
                 binding.btnUpdate.visibility = View.GONE
                 showToast("已是最新版本 v${BuildConfig.VERSION_NAME}")
             } else {
-                binding.textUpdateBadge.text = "发现 v${info.versionName}"
+                binding.btnUpdate.text = "发现 v${info.versionName}"
                 showUpdateDialog(info, silent = false)
             }
         }
