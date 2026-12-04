@@ -60,6 +60,14 @@ object BatchState {
     @Volatile var totalSkipped: Int = 0
         private set
 
+    /** 批次唯一标识：每次 start() 刷新，UI 据此判断是不是新一批任务 */
+    @Volatile var batchId: Long = 0L
+        private set
+
+    /** 当前正在处理的文件名，UI 顶部直接显示 */
+    @Volatile var currentName: String = ""
+        private set
+
     private val paused = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
 
@@ -68,7 +76,16 @@ object BatchState {
 
     // ---------- 生命周期控制 ----------
 
+    /**
+     * 开始新任务。
+     *
+     * ⚠️ 必须先彻底重置所有状态，否则上一轮的"成功 N"会残留，
+     * 用户导入新图片时看到的还是旧结果（v2.5.0 修复）。
+     */
     fun start(scan: ImageScanner.ScanResult, outRootUri: Uri, outRootName: String) {
+        // 先整体清空，杜绝旧数据残留
+        resetQuietly()
+
         paused.set(false)
         cancelled.set(false)
         items = scan.items.map {
@@ -80,9 +97,23 @@ object BatchState {
         totalSkipped = 0
         outputRootUri = outRootUri
         outputRootName = outRootName
+        batchId = System.currentTimeMillis()  // 用于 UI 判断是不是新一批
         phase = Phase.RUNNING
         message = "准备中…"
         notifyChanged()
+    }
+
+    /** 只清状态不触发回调，供 start() 内部使用 */
+    private fun resetQuietly() {
+        paused.set(false)
+        cancelled.set(false)
+        items = emptyList()
+        currentIndex = 0
+        totalSuccess = 0
+        totalFailed = 0
+        totalSkipped = 0
+        message = ""
+        phase = Phase.IDLE
     }
 
     fun pause() {
@@ -122,6 +153,8 @@ object BatchState {
         totalFailed = 0
         totalSkipped = 0
         message = ""
+        currentName = ""
+        batchId = 0L
         notifyChanged()
     }
 
@@ -143,6 +176,11 @@ object BatchState {
 
     internal fun setIndex(i: Int) {
         currentIndex = i
+        notifyChanged()
+    }
+
+    internal fun setCurrentName(name: String) {
+        currentName = name
         notifyChanged()
     }
 
@@ -209,6 +247,7 @@ class BatchRunner(
             val item = scan.items[index]
             BatchState.setIndex(index)
             BatchState.updateItem(index) { it.copy(state = BatchState.ItemStatus.State.RUNNING) }
+            BatchState.setCurrentName(item.displayName)
             BatchState.setMessage("第 ${index + 1}/$total 张：${item.displayName}")
 
             try {

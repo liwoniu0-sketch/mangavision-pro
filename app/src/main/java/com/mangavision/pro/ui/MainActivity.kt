@@ -286,6 +286,9 @@ class MainActivity : AppCompatActivity() {
         }
         scanResult = result
 
+        // ⚠️ 关键：必须先彻底清空上一批的状态，否则用户看到的是旧结果
+        BatchState.reset()
+
         val statuses = result.items.map {
             BatchState.ItemStatus(name = it.displayName, relativePath = it.relativePath)
         }
@@ -293,6 +296,7 @@ class MainActivity : AppCompatActivity() {
         adapter.submit(statuses)
         binding.layoutEmpty.visibility = View.GONE
         binding.recyclerTasks.visibility = View.VISIBLE
+        binding.cardProgress.visibility = View.GONE
 
         val msg = buildString {
             append("已载入 ${result.items.size} 张图片")
@@ -359,8 +363,13 @@ class MainActivity : AppCompatActivity() {
                 append("成功 ${BatchState.totalSuccess}")
                 append(" · 失败 ${BatchState.totalFailed}")
                 if (BatchState.totalSkipped > 0) append(" · 跳过 ${BatchState.totalSkipped}")
-                if (BatchState.message.isNotBlank()) {
-                    append("\n"); append(BatchState.message)
+                // 醒目显示当前正在处理的文件
+                if (phase == BatchState.Phase.RUNNING && BatchState.currentName.isNotBlank()) {
+                    append("\n▶ 正在翻译：")
+                    append(BatchState.currentName)
+                } else if (BatchState.message.isNotBlank()) {
+                    append("\n")
+                    append(BatchState.message)
                 }
             }
 

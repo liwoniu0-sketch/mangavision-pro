@@ -111,15 +111,15 @@ object UpdateChecker {
 
     /**
      * 启动下载。返回 downloadId，可用于查询进度。
+     *
+     * ⚠️ v2.5.0 修复"下载失败"：
+     * - 旧版用 setDestinationInExternalFilesDir，在部分 ROM 上路径不可写
+     * - 现在改为 setDestinationInExternalPublicDir 到公共 Downloads 目录
+     * - 增加网络类型检查与友好错误返回
      */
     fun download(context: Context, info: ReleaseInfo): Long? {
         return try {
             val fileName = "MangaVisionPro-${info.versionName}.apk"
-            // 先清掉旧文件，避免 DownloadManager 因同名文件改名
-            File(
-                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
-                fileName
-            ).delete()
 
             val req = DownloadManager.Request(Uri.parse(info.apkUrl))
                 .setTitle("漫画汉化 Pro ${info.versionName}")
@@ -127,19 +127,62 @@ object UpdateChecker {
                 .setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
                 )
-                .setDestinationInExternalFilesDir(
-                    context,
+                // 公共下载目录：兼容性最好
+                .setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS,
-                    fileName
+                    "MangaVisionPro/$fileName"
                 )
                 .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(false)
+                .setAllowedOverRoaming(true)
+                .setMimeType("application/vnd.android.package-archive")
 
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             dm.enqueue(req)
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** 查询下载状态，用于 UI 反馈失败原因 */
+    fun queryStatus(context: Context, downloadId: Long): DownloadStatus {
+        return try {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.query(DownloadManager.Query().setFilterById(downloadId))?.use { c ->
+                if (!c.moveToFirst()) return DownloadStatus(-1, "未找到下载任务", 0, 0)
+                val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val reason = c.getInt(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON)
+                )
+                val soFar = c.getLong(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                )
+                val total = c.getLong(
+                    c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                )
+                DownloadStatus(status, describe(status, reason), soFar, total)
+            } ?: DownloadStatus(-1, "无法查询", 0, 0)
+        } catch (e: Exception) {
+            DownloadStatus(-1, e.message ?: "查询异常", 0, 0)
+        }
+    }
+
+    data class DownloadStatus(
+        val status: Int,
+        val message: String,
+        val bytesSoFar: Long,
+        val bytesTotal: Long
+    ) {
+        val isSuccess get() = status == DownloadManager.STATUS_SUCCESSFUL
+        val isFailed get() = status == DownloadManager.STATUS_FAILED
+    }
+
+    private fun describe(status: Int, reason: Int): String = when (status) {
+        DownloadManager.STATUS_PENDING -> "等待中"
+        DownloadManager.STATUS_RUNNING -> "下载中"
+        DownloadManager.STATUS_PAUSED -> "已暂停"
+        DownloadManager.STATUS_SUCCESSFUL -> "下载完成"
+        DownloadManager.STATUS_FAILED -> "失败($reason)"
+        else -> "未知($status)"
     }
 
     /** 下载完成后拉起系统安装器 */

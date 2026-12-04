@@ -37,9 +37,13 @@ import kotlinx.coroutines.launch
  */
 class BatchService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // ⚠️ 关键：用 IO 调度器而非 Default。
+    // Default 是为 CPU 密集型设计的，在后台被系统降优先级时会被严重限流；
+    // 而我们的任务主要是网络/磁盘等待（翻译 + 读写图），IO 调度器不会因此饿死。
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private lateinit var orchestrator: PipelineOrchestrator
+    private lateinit var translateEngine: TranslateEngine
 
     private val NOTIF_ID = 0x4D56 // 'MV'
     private val CHANNEL_ID = "manga_batch"
@@ -49,10 +53,11 @@ class BatchService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        translateEngine = TranslateEngine()
         orchestrator = PipelineOrchestrator(
             context = this,
             ocrEngine = MlKitOcrEngine(this),
-            translator = TranslateEngine(),
+            translator = translateEngine,
             eraser = Eraser(),
             typesetter = Typesetter()
         )
@@ -93,6 +98,9 @@ class BatchService : Service() {
 
         // 启动前台
         startForeground(NOTIF_ID, buildNotification())
+
+        // 每次新任务重置翻译引擎的熔断状态
+        runCatching { translateEngine.resetHealth() }
 
         val runner = BatchRunner(this, orchestrator, buildOptions())
 
