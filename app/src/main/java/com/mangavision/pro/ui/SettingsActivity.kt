@@ -8,13 +8,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
+import com.mangavision.pro.engine.TranslateEngine
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -36,7 +38,13 @@ class SettingsActivity : AppCompatActivity() {
                     WindowInsetsCompat.Type.navigationBars() or
                     WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(v.paddingLeft, bars.top, v.paddingRight, bars.bottom)
+            val lp = v.layoutParams
+            v.setPadding(
+                v.paddingLeft,
+                v.paddingTop + bars.top,
+                v.paddingRight,
+                v.paddingBottom + bars.bottom
+            )
             insets
         }
 
@@ -48,6 +56,11 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.btnSave.setOnClickListener { save() }
         binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
+
+        // ===== 连通性测试 =====
+        binding.btnTestLlm.setOnClickListener { testLlm() }
+        binding.btnTestGoogle.setOnClickListener { testFree("google") }
+        binding.btnTestEdge.setOnClickListener { testFree("edge") }
     }
 
     private fun save() {
@@ -59,6 +72,86 @@ class SettingsActivity : AppCompatActivity() {
         Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
         finish()
     }
+
+    // ---------- 连通性测试 ----------
+
+    private fun showResult(text: String) {
+        binding.textTestResult.visibility = View.VISIBLE
+        binding.textTestResult.text = text
+    }
+
+    private fun testLlm() {
+        val cfg = TranslateEngine.Config(
+            llmApiUrl = binding.editApiUrl.text?.toString()?.trim() ?: "",
+            llmApiKey = binding.editApiKey.text?.toString()?.trim() ?: "",
+            llmModel = binding.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
+                ?: "deepseek-chat",
+            useLlm = true
+        )
+
+        binding.btnTestLlm.isEnabled = false
+        binding.btnTestLlm.text = getString(com.mangavision.pro.R.string.testing)
+        showResult("正在连接 AI 大模型…\n接口：${cfg.llmApiUrl.ifBlank { "（未填写）" }}\n模型：${cfg.llmModel}")
+
+        lifecycleScope.launch {
+            val engine = TranslateEngine()
+            val r = withContext(Dispatchers.IO) { engine.probeLlm(cfg) }
+            binding.btnTestLlm.isEnabled = true
+            binding.btnTestLlm.text = getString(com.mangavision.pro.R.string.btn_test_llm)
+
+            showResult(buildString {
+                append(if (r.success) "✅ " else "❌ ")
+                append(r.engine)
+                append("  ")
+                append("${r.latencyMs}ms")
+                append("\n")
+                if (r.success) {
+                    append("返回内容：")
+                    append(r.sample)
+                } else {
+                    append("失败原因：")
+                    append(r.error)
+                    append("\n\n常见排查：\n")
+                    append("· 接口地址是否以 /v1/chat/completions 结尾\n")
+                    append("· API Key 是否有效／余额是否充足\n")
+                    append("· 该渠道是否支持你填的模型名")
+                }
+            })
+        }
+    }
+
+    private fun testFree(which: String) {
+        val btn = if (which == "google") binding.btnTestGoogle else binding.btnTestEdge
+        val name = if (which == "google") "Google 免费" else "Edge 免费"
+        btn.isEnabled = false
+        showResult("正在测试 $name …")
+
+        lifecycleScope.launch {
+            val engine = TranslateEngine()
+            val r = withContext(Dispatchers.IO) {
+                if (which == "google") engine.probeGoogle() else engine.probeEdge()
+            }
+            btn.isEnabled = true
+
+            showResult(buildString {
+                append(if (r.success) "✅ " else "❌ ")
+                append(r.engine)
+                append("  ")
+                append("${r.latencyMs}ms")
+                append("\n")
+                if (r.success) {
+                    append("返回内容：")
+                    append(r.sample)
+                } else {
+                    append("失败原因：")
+                    append(r.error)
+                    append("\n\n提示：不通的通道会在翻译时自动熔断，不会拖慢速度。")
+                }
+            })
+        }
+    }
+
+    // ---------- 更新 ----------
 
     private fun checkUpdate() {
         binding.btnCheckUpdate.isEnabled = false
@@ -89,15 +182,30 @@ class SettingsActivity : AppCompatActivity() {
                     if (id != null) {
                         Toast.makeText(
                             this@SettingsActivity,
-                            "已开始下载，通知栏可查看进度",
+                            "已开始下载，请在通知栏查看进度",
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
+                        // DownloadManager 失败时回退到浏览器
                         Toast.makeText(
                             this@SettingsActivity,
-                            "下载启动失败",
+                            "系统下载器不可用，改用浏览器下载",
                             Toast.LENGTH_SHORT
                         ).show()
+                        try {
+                            startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(info.apkUrl)
+                                )
+                            )
+                        } catch (_: Exception) {
+                            Toast.makeText(
+                                this@SettingsActivity,
+                                "无法打开下载链接，请手动访问 Release 页面",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 }
                 .setNegativeButton("稍后", null)

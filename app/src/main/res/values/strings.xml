@@ -51,6 +51,13 @@
     <string name="update_checking">正在检查…</string>
     <string name="btn_back">返回</string>
 
+    <!-- 连通性测试 -->
+    <string name="btn_test_llm">🔌 测试 AI 大模型连通性</string>
+    <string name="btn_test_google">测 Google 免费</string>
+    <string name="btn_test_edge">测 Edge 免费</string>
+    <string name="test_free_engine">免费通道连通性（不通时会自动熔断，不拖慢翻译）</string>
+    <string name="testing">测试中…</string>
+
     <!-- 状态 -->
     <string name="state_pending">待处理</string>
     <string name="state_running">处理中</string>
