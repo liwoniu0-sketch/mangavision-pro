@@ -53,6 +53,8 @@
     <string name="llm_model_hint">例如 deepseek-chat</string>
 
     <string name="vertical_output">竖排输出译文（日漫一般选关）</string>
+    <string name="translate_sfx">翻译拟声词（默认关闭）</string>
+    <string name="translate_sfx_desc">关闭后跳过「ドーン」「ゴゴゴ」这类音效字，可显著减少翻译请求、提升速度；开启后全部翻译但速度较慢</string>
     <string name="btn_save">保存设置</string>
     <string name="btn_check_update">检查更新</string>
     <string name="update_checking">正在检查…</string>

@@ -320,9 +320,10 @@ class BatchRunner(
                 outcome.output.recycle()
 
                 if (wrote) {
-                    // 记录诊断统计，便于定位"识别到了但没画上"这类问题
+                    // 诊断统计 + 分阶段耗时
                     val s = outcome.stats
-                    val diag = "识别${s.detected} 块${s.blocks} 译${s.translated} 画${s.drawn}"
+                    val diag = "识别${s.detected} 块${s.blocks} 译${s.translated} 画${s.drawn} · " +
+                        "OCR ${s.ocrMs}ms 翻译 ${s.translateMs}ms 共 ${s.totalMs}ms"
                     BatchState.updateItem(index) {
                         it.copy(
                             state = BatchState.ItemStatus.State.SUCCESS,

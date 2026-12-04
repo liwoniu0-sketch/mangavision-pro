@@ -54,6 +54,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.editApiKey.setText(prefs.llmKey)
         binding.editModel.setText(prefs.llmModel)
         binding.checkVertical.isChecked = prefs.verticalOutput
+        binding.checkSfx.isChecked = prefs.translateSfx
         binding.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
         binding.editOcrKey.setText(prefs.ocrSpaceKey)
         binding.editRelay.setText(prefs.relayUrl)
@@ -205,6 +206,7 @@ class SettingsActivity : AppCompatActivity() {
         prefs.llmModel = binding.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
             ?: "deepseek-chat"
         prefs.verticalOutput = binding.checkVertical.isChecked
+        prefs.translateSfx = binding.checkSfx.isChecked
         prefs.translateProviderId = selectedTranslateProvider.id
         prefs.ocrProviderId = selectedOcrProvider.id
         prefs.ocrSpaceKey = binding.editOcrKey.text?.toString()?.trim() ?: ""

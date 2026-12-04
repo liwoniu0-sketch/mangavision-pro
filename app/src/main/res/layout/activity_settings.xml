@@ -365,6 +365,23 @@
                     android:textSize="13sp"
                     android:textColor="@color/text_primary"
                     android:layout_marginTop="8dp" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/checkSfx"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/translate_sfx"
+                    android:textSize="13sp"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/translate_sfx_desc"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_hint"
+                    android:lineSpacingExtra="3dp"
+                    android:paddingBottom="8dp" />
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 
