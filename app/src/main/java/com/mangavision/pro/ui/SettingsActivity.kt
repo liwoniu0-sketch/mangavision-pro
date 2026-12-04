@@ -82,7 +82,7 @@ class SettingsActivity : AppCompatActivity() {
         val labels = items.map { "${it.display}\n${it.desc}" }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle(R.string.label_translate_provider)
+            .setTitle(getString(com.mangavision.pro.R.string.label_translate_provider))
             .setItems(labels) { _, which ->
                 selectedTranslateProvider = items[which]
                 updateTranslateProviderLabel(selectedTranslateProvider)
@@ -98,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
         }.toTypedArray()
 
         AlertDialog.Builder(this)
-            .setTitle(R.string.settings_ocr)
+            .setTitle(getString(com.mangavision.pro.R.string.settings_ocr))
             .setItems(labels) { _, which ->
                 selectedOcrProvider = items[which]
                 updateOcrProviderLabel(selectedOcrProvider)
