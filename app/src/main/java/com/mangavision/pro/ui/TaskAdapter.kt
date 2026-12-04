@@ -89,8 +89,13 @@ class TaskAdapter : RecyclerView.Adapter<TaskAdapter.VH>() {
                 setColor(ContextCompat.getColor(ctx, dotRes))
             }
 
-            b.textState.text = if (item.message.isNotBlank() && item.state == BatchState.ItemStatus.State.FAILED)
-                item.message else stateText
+            // 失败时显示原因；成功时显示诊断统计（识别/块/译/画）
+            b.textState.text = when {
+                item.message.isNotBlank() &&
+                    (item.state == BatchState.ItemStatus.State.FAILED ||
+                        item.state == BatchState.ItemStatus.State.SUCCESS) -> item.message
+                else -> stateText
+            }
             b.textState.setTextColor(android.graphics.Color.parseColor(stateColor))
 
             // 当前处理行加底色高亮

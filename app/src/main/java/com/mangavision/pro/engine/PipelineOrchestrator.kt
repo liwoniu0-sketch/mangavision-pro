@@ -13,10 +13,24 @@ import kotlinx.coroutines.withContext
  * 全流程：
  *   decode → detect+recognize(ML Kit) → cluster → translate → erase → typeset
  *
- * 设计原则：
- * 1. **单页可独立失败**：任何一页出错不影响其他页
- * 2. **绝不返回空白页**：翻译失败保留原文，排版失败保留原图
- * 3. **进度可观测**：每阶段回调，UI 可显示
+ * ============================================================
+ * ⚠️ v2.4.0 关键缺陷修复记录
+ * ============================================================
+ * **问题**：汉化后文字位置变成空白，译文完全没画上。
+ *
+ * **真实原因**（原第 118 行）：
+ * ```
+ * if (translation == block.mergedText) continue   // 跳过"翻译失败"的块
+ * ```
+ * 翻译失败时 TranslateEngine 会回落原文，于是 translation == mergedText，
+ * 这里就 continue 跳过绘制。**但此时擦除已经执行完毕** →
+ * 原字被擦掉、译文没画上 → 变成一片空白。
+ *
+ * **修复策略（三重保险）**：
+ * 1. **擦除与绘制解耦**：只擦除"确认有译文"的框，无译文的框保持原样不擦
+ * 2. **绘制无条件执行**：只要有文本就画，绝不跳过
+ * 3. **兜底回退**：若最终一个块都没画上，返回原图而非被擦白的图
+ * ============================================================
  */
 class PipelineOrchestrator(
     private val context: Context,
@@ -38,8 +52,17 @@ class PipelineOrchestrator(
         val output: Bitmap?,                   // 渲染后的成品
         val boxes: List<TextBox>,
         val lang: Lang,
-        val error: String? = null
-    )
+        val error: String? = null,
+        /** 诊断信息：识别数 / 翻译成功数 / 实际绘制数 */
+        val stats: Stats = Stats()
+    ) {
+        data class Stats(
+            val detected: Int = 0,
+            val blocks: Int = 0,
+            val translated: Int = 0,
+            val drawn: Int = 0
+        )
+    }
 
     /**
      * 处理单页。
@@ -60,62 +83,103 @@ class PipelineOrchestrator(
             onStage?.invoke("识别文字")
             val (recognized, detectedLang) = ocrEngine.recognize(original, options.sourceLang)
             boxes = recognized
-            lang = if (options.sourceLang != null) options.sourceLang else detectedLang
+            lang = options.sourceLang ?: detectedLang
 
             if (boxes.isEmpty()) {
-                // 没识别到文字，直接返回原图（不算失败）
+                // 没识别到文字，返回原图（正常情况，不算失败）
                 return@withContext PageOutcome(
                     success = true,
-                    output = original.copy(Bitmap.Config.ARGB_8888, true),
+                    output = original.copy(Bitmap.Config.ARGB_8888, true) ?: original,
                     boxes = emptyList(),
-                    lang = lang
+                    lang = lang,
+                    stats = PageOutcome.Stats(detected = 0)
                 )
             }
 
             // ===== Stage 2: 聚合 =====
             onStage?.invoke("聚合对白")
             val blocks = BubbleCluster.cluster(boxes, lang)
+            if (blocks.isEmpty()) {
+                return@withContext PageOutcome(
+                    true, original.copy(Bitmap.Config.ARGB_8888, true) ?: original,
+                    boxes, lang, stats = PageOutcome.Stats(detected = boxes.size)
+                )
+            }
 
             // ===== Stage 3: 翻译 =====
             onStage?.invoke("翻译")
             val texts = blocks.map { it.mergedText }
             val translations = translator.translateBatch(texts, lang, options.translateConfig)
 
-            // 把译文回写到对应的框中（同块内的框共享译文）
+            // 判定哪些块真正拿到了译文（区别于"回落原文"）
+            val isRealTranslation = blocks.mapIndexed { idx, block ->
+                val t = translations.getOrNull(idx)?.trim().orEmpty()
+                t.isNotEmpty() && t != block.mergedText.trim()
+            }
+            val realTranslatedCount = isRealTranslation.count { it }
+
+            // 把译文回写到框（仅用于展示/调试，擦除不依赖它）
             val updatedBoxes = mutableMapOf<Int, TextBox>()
             blocks.forEachIndexed { idx, block ->
                 val t = translations.getOrNull(idx) ?: block.mergedText
-                block.boxes.forEach { b ->
-                    updatedBoxes[b.id] = b.copy(translation = t)
-                }
+                block.boxes.forEach { b -> updatedBoxes[b.id] = b.copy(translation = t) }
             }
             boxes = boxes.map { updatedBoxes[it.id] ?: it }
 
+            // ===== 关键保护：翻译全部失败时不擦除，直接返回原图 =====
+            // 这彻底杜绝"擦完发现没东西可画"导致整页空白
+            if (realTranslatedCount == 0) {
+                val safe = original.copy(Bitmap.Config.ARGB_8888, true) ?: original
+                return@withContext PageOutcome(
+                    success = false,
+                    output = safe,
+                    boxes = boxes,
+                    lang = lang,
+                    error = "翻译未成功，已保留原图（请检查网络或配置翻译引擎）",
+                    stats = PageOutcome.Stats(
+                        detected = boxes.size,
+                        blocks = blocks.size,
+                        translated = 0,
+                        drawn = 0
+                    )
+                )
+            }
+
             // ===== Stage 4: 制作输出画布 =====
-            onStage?.invoke("擦除原字")
-            // 注意：Bitmap.copy() 返回 Bitmap?，必须显式处理空值
             val canvasBitmap = original.copy(Bitmap.Config.ARGB_8888, true)
                 ?: return@withContext PageOutcome(
                     false, null, boxes, lang, "位图复制失败（内存不足）"
                 )
 
+            // ===== Stage 5: 擦除（仅擦"有真译文"的块）=====
+            onStage?.invoke("擦除原字")
             if (options.eraseOriginal) {
-                // 只用一个框覆盖整块的擦除会导致跨框区域被误擦，
-                // 这里对每个原始识别框单独擦除，保留块内的间隙
-                eraser.eraseAll(canvasBitmap, boxes)
+                // 只擦除能画上译文的区域，避免擦了却没东西补
+                val boxesToErase = mutableListOf<TextBox>()
+                blocks.forEachIndexed { idx, block ->
+                    if (isRealTranslation[idx]) {
+                        boxesToErase.addAll(block.boxes)
+                    }
+                }
+                if (boxesToErase.isNotEmpty()) {
+                    eraser.eraseAll(canvasBitmap, boxesToErase)
+                }
             }
 
-            // ===== Stage 5: 排版回填 =====
+            // ===== Stage 6: 排版回填（无条件绘制所有有译文的块）=====
             onStage?.invoke("回填译文")
             val canvas = android.graphics.Canvas(canvasBitmap)
             val w = canvasBitmap.width.toFloat()
             val h = canvasBitmap.height.toFloat()
+            var drawnCount = 0
 
-            for (block in blocks) {
-                val translation = translations.getOrNull(block.id - 1) ?: continue
-                if (translation.isBlank()) continue
-                // 跳过与原文完全相同的（说明翻译失败的兜底）
-                if (translation == block.mergedText) continue
+            for (i in blocks.indices) {
+                val block = blocks[i]
+                // 只画真正翻译成功的块（未成功的框根本没被擦，原文还在）
+                if (!isRealTranslation[i]) continue
+
+                val translation = translations.getOrNull(i)?.trim().orEmpty()
+                if (translation.isEmpty()) continue
 
                 val rect = android.graphics.RectF(
                     block.left * w,
@@ -125,12 +189,32 @@ class PipelineOrchestrator(
                 )
                 if (rect.width() < 8f || rect.height() < 8f) continue
 
-                typesetter.render(
+                val ok = typesetter.render(
                     canvas = canvas,
                     rect = rect,
                     text = translation,
                     vertical = block.isVertical,
                     style = options.style
+                )
+                if (ok) drawnCount++
+            }
+
+            // ===== 兜底：一个都没画上 → 返回原图，绝不给空白页 =====
+            if (drawnCount == 0) {
+                canvasBitmap.recycle()
+                val safe = original.copy(Bitmap.Config.ARGB_8888, true) ?: original
+                return@withContext PageOutcome(
+                    success = false,
+                    output = safe,
+                    boxes = boxes,
+                    lang = lang,
+                    error = "译文渲染失败，已保留原图",
+                    stats = PageOutcome.Stats(
+                        detected = boxes.size,
+                        blocks = blocks.size,
+                        translated = realTranslatedCount,
+                        drawn = 0
+                    )
                 )
             }
 
@@ -138,7 +222,13 @@ class PipelineOrchestrator(
                 success = true,
                 output = canvasBitmap,
                 boxes = boxes,
-                lang = lang
+                lang = lang,
+                stats = PageOutcome.Stats(
+                    detected = boxes.size,
+                    blocks = blocks.size,
+                    translated = realTranslatedCount,
+                    drawn = drawnCount
+                )
             )
         } catch (e: OutOfMemoryError) {
             PageOutcome(false, null, boxes, lang, "内存不足")

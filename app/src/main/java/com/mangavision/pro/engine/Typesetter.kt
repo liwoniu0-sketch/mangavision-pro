@@ -46,10 +46,7 @@ class Typesetter {
     /**
      * 在画布上渲染一个对白块。
      *
-     * @param canvas 目标画布（页面尺寸）
-     * @param rect 目标区域（像素坐标）
-     * @param text 译文
-     * @param vertical 是否竖排
+     * @return true 表示确实绘制了文字，false 表示被跳过（区域过小等，调用方可据此兜底）
      */
     fun render(
         canvas: Canvas,
@@ -57,8 +54,8 @@ class Typesetter {
         text: String,
         vertical: Boolean,
         style: Style
-    ) {
-        if (text.isBlank() || rect.width() < 4f || rect.height() < 4f) return
+    ): Boolean {
+        if (text.isBlank() || rect.width() < 4f || rect.height() < 4f) return false
 
         // 1) 背景（可取色覆盖，这里用纯色；实际取色在 eraser 中做）
         if (style.drawBackground) {
@@ -85,12 +82,18 @@ class Typesetter {
             rect.right - style.padding,
             rect.bottom - style.padding
         )
-        if (inner.width() <= 2f || inner.height() <= 2f) return
+        if (inner.width() <= 2f || inner.height() <= 2f) return false
 
-        if (vertical && style.allowVertical) {
-            drawVertical(canvas, text, inner, paint, style)
-        } else {
-            drawHorizontal(canvas, text, inner, paint, style)
+        return try {
+            if (vertical && style.allowVertical) {
+                drawVertical(canvas, text, inner, paint, style)
+            } else {
+                drawHorizontal(canvas, text, inner, paint, style)
+            }
+            true
+        } catch (e: Exception) {
+            // 单个块渲染失败不影响整页
+            false
         }
     }
 
