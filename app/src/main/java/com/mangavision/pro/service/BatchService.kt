@@ -144,7 +144,8 @@ class BatchService : Service() {
             style = Typesetter.Style(allowVertical = prefs.verticalOutput),
             ocrProvider = prefs.ocrProvider,
             translateProvider = provider,
-            ocrSpaceKey = prefs.ocrSpaceKey
+            ocrSpaceKey = prefs.ocrSpaceKey,
+            translateSfx = prefs.translateSfx
         )
     }
 

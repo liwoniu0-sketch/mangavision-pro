@@ -59,6 +59,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("vertical_output", false)
         set(v) = sp.edit().putBoolean("vertical_output", v).apply()
 
+    /** 是否翻译拟声词（默认关，符合汉化组惯例） */
+    var translateSfx: Boolean
+        get() = sp.getBoolean("translate_sfx", false)
+        set(v) = sp.edit().putBoolean("translate_sfx", v).apply()
+
     // ---------- 输出目录 ----------
 
     var lastOutputUri: String

@@ -54,7 +54,9 @@ class PipelineOrchestrator(
         val translateProvider: EngineCatalog.TranslateProvider =
             EngineCatalog.TranslateProvider.AUTO,
         /** OCR.space 自定义 Key（可为空） */
-        val ocrSpaceKey: String = ""
+        val ocrSpaceKey: String = "",
+        /** 是否翻译拟声词（默认关） */
+        val translateSfx: Boolean = false
     )
 
     data class PageOutcome(
@@ -70,7 +72,11 @@ class PipelineOrchestrator(
             val detected: Int = 0,
             val blocks: Int = 0,
             val translated: Int = 0,
-            val drawn: Int = 0
+            val drawn: Int = 0,
+            /** 各阶段耗时（毫秒） */
+            val ocrMs: Long = 0,
+            val translateMs: Long = 0,
+            val totalMs: Long = 0
         )
     }
 
@@ -91,6 +97,7 @@ class PipelineOrchestrator(
         try {
             // ===== Stage 1: 识别（按用户选择的 OCR 引擎）=====
             onStage?.invoke("识别文字")
+            val tStart = System.currentTimeMillis()
             val recognized: List<TextBox>
             val detectedLang: Lang
 
@@ -147,7 +154,19 @@ class PipelineOrchestrator(
 
             // ===== Stage 2: 聚合 =====
             onStage?.invoke("聚合对白")
-            val blocks = BubbleCluster.cluster(boxes, lang)
+            var blocks = BubbleCluster.cluster(boxes, lang)
+
+            // ⚠️ 关键优化：过滤拟声词/噪声，不送去翻译
+            // 实测"识别58框→23块"，但实际气泡只有 10 个左右，
+            // 多出来的都是拟声词和背景字，白白消耗翻译请求。
+            if (!options.translateSfx) {
+                val filtered = blocks.filterNot { translator.isSfxOrNoise(it.mergedText) }
+                if (filtered.isNotEmpty()) {
+                    blocks = filtered
+                }
+                // 若过滤后为空（整页都是拟声词），保留原样避免整页不处理
+            }
+
             if (blocks.isEmpty()) {
                 return@withContext PageOutcome(
                     true, original.copy(Bitmap.Config.ARGB_8888, true) ?: original,
@@ -157,8 +176,10 @@ class PipelineOrchestrator(
 
             // ===== Stage 3: 翻译 =====
             onStage?.invoke("翻译")
+            val tTranslate = System.currentTimeMillis()
             val texts = blocks.map { it.mergedText }
             val translations = translator.translateBatch(texts, lang, options.translateConfig)
+            val translateMs = System.currentTimeMillis() - tTranslate
 
             // 判定哪些块真正拿到了译文（区别于"回落原文"）
             val isRealTranslation = blocks.mapIndexed { idx, block ->
@@ -276,7 +297,10 @@ class PipelineOrchestrator(
                     detected = boxes.size,
                     blocks = blocks.size,
                     translated = realTranslatedCount,
-                    drawn = drawnCount
+                    drawn = drawnCount,
+                    ocrMs = tTranslate - tStart,
+                    translateMs = translateMs,
+                    totalMs = System.currentTimeMillis() - tStart
                 )
             )
         } catch (e: OutOfMemoryError) {
