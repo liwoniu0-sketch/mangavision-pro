@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="brand_primary">#FF6B35</color>
+    <color name="brand_primary_dark">#E85A28</color>
     <color name="brand_dark">#2D3142</color>
-    <color name="bg_page">#F2F3F5</color>
+    <color name="bg_page">#F4F5F7</color>
     <color name="text_primary">#1A1A1A</color>
-    <color name="dot_pending">#CCCCCC</color>
+    <color name="text_secondary">#888888</color>
+    <color name="dot_pending">#D0D0D0</color>
     <color name="dot_success">#4CAF50</color>
     <color name="dot_failed">#D9534F</color>
 </resources>
