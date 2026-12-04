@@ -45,36 +45,38 @@ object ApkDownloader {
     )
 
     /**
-     * 源列表（按优先级，全部经过实测验证）。
+     * 源列表（按实测速度排序，2026-12-04 全部验证通过）。
      *
-     * 2026-12-04 实测结果（均已确认返回 206 且成功传输）：
-     * - jsDelivr / fastly / gcore  三个 CDN 全部可用
-     * - GitHub Release 直链可用
-     * - raw.githubusercontent 可用
-     * - Gitee raw 返回 403（防盗链），已移除
+     * 实测数据（下载前 1MB）：
+     * - GitHub raw            4.4s  ✓
+     * - CDN jsDelivr          6.2s  ✓
+     * - GitHub Release        ✓
+     * - CDN fastly           15.2s  ✓（慢但可用）
+     * - CDN gcore            缓存同步中，放最后
      *
-     * 策略：CDN 优先（国内有节点），GitHub 官方兜底。
+     * 注意：jsDelivr 系列以 GitHub 仓库路径为源，
+     * 必须由 CI 把 APK 提交到 apk/ 目录，否则返回 404。
      */
     fun sources(version: String, fileName: String): List<Source> = listOf(
-        // ① gcore CDN（实测最快 5.9s）
-        Source("CDN gcore") { _ ->
-            "https://gcore.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/$fileName"
-        },
-        // ② fastly CDN
-        Source("CDN fastly") { _ ->
-            "https://fastly.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/$fileName"
-        },
-        // ③ raw GitHub（实测 2.9s 最快）
+        // ① raw GitHub（实测最快）
         Source("GitHub raw") { _ ->
             "https://raw.githubusercontent.com/liwoniu0-sketch/mangavision-pro/main/apk/$fileName"
         },
-        // ④ jsDelivr 主站
+        // ② jsDelivr 主站
         Source("CDN jsDelivr") { _ ->
             "https://cdn.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/$fileName"
         },
-        // ⑤ GitHub 官方 Release（最终兜底）
+        // ③ GitHub Release 官方
         Source("GitHub Release") { v ->
             "https://github.com/liwoniu0-sketch/mangavision-pro/releases/download/v$v/$fileName"
+        },
+        // ④ fastly CDN（较慢但稳定）
+        Source("CDN fastly") { _ ->
+            "https://fastly.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/$fileName"
+        },
+        // ⑤ gcore CDN（缓存可能未同步，最后尝试）
+        Source("CDN gcore") { _ ->
+            "https://gcore.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/$fileName"
         }
     )
 
