@@ -76,7 +76,9 @@ class PipelineOrchestrator(
             /** 各阶段耗时（毫秒） */
             val ocrMs: Long = 0,
             val translateMs: Long = 0,
-            val totalMs: Long = 0
+            val totalMs: Long = 0,
+            /** 最近一次失败原因 */
+            val lastError: String = ""
         )
     }
 
@@ -180,6 +182,8 @@ class PipelineOrchestrator(
             val texts = blocks.map { it.mergedText }
             val translations = translator.translateBatch(texts, lang, options.translateConfig)
             val translateMs = System.currentTimeMillis() - tTranslate
+            // 记录失败原因，供 UI 显示
+            val lastErr = translator.getLastError()
 
             // 判定哪些块真正拿到了译文（区别于"回落原文"）
             val isRealTranslation = blocks.mapIndexed { idx, block ->
@@ -300,6 +304,7 @@ class PipelineOrchestrator(
                     drawn = drawnCount,
                     ocrMs = tTranslate - tStart,
                     translateMs = translateMs,
+                    lastError = lastErr,
                     totalMs = System.currentTimeMillis() - tStart
                 )
             )

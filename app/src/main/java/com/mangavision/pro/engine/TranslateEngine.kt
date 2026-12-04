@@ -52,8 +52,14 @@ class TranslateEngine {
         .retryOnConnectionFailure(false)
         .build()
 
-    /** 并发路数 */
-    private val concurrency = 4
+    /**
+     * 并发路数。
+     *
+     * ⚠️ 从 4 降到 2：
+     * 实测 4 路并发极易触发 429，反而更慢（13/22 块失败）。
+     * 2 路 + 退避重试，总成功率更高。
+     */
+    private val concurrency = 2
 
     data class Config(
         val targetIso: String = "zh-CN",
@@ -190,20 +196,35 @@ class TranslateEngine {
         val result = MutableList(texts.size) { texts[it] }
         val hasLlm = cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
 
-        // ===== 1) 一次性批量（最快路径）=====
+        // ===== 1) 批量分片（每片最多 8 块，避免单次过长被截断）=====
         if (hasLlm && texts.size > 1) {
-            val batch = callLlmBatch(texts, sourceLang, cfg, promptBatch(sourceLang, texts.size))
-            if (batch != null) {
-                var filled = 0
-                for (i in texts.indices) {
-                    val t = batch.getOrNull(i)?.trim().orEmpty()
-                    if (t.isNotEmpty() && t != texts[i].trim()) {
-                        result[i] = t
-                        filled++
+            val chunks = texts.indices.chunked(8)
+            val sem = Semaphore(concurrency)
+            coroutineScope {
+                chunks.map { idxs ->
+                    async {
+                        sem.withPermit {
+                            val subTexts = idxs.map { texts[it] }
+                            val batch = callLlmBatch(
+                                subTexts, sourceLang, cfg,
+                                promptBatch(sourceLang, subTexts.size)
+                            )
+                            if (batch != null) {
+                                batch.forEachIndexed { k, t ->
+                                    val real = t?.trim().orEmpty()
+                                    if (real.isNotEmpty() && real != subTexts[k].trim()) {
+                                        result[idxs[k]] = real
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
-                // 全部成功直接返回
-                if (filled >= texts.size) return@withContext result
+                }.awaitAll()
+            }
+            // 注意：不能在 coroutineScope 内部 return@withContext，
+            // 必须等它返回后在 withContext 作用域里判断
+            if (result.indices.all { result[it] != texts[it].trim() }) {
+                return@withContext result
             }
         }
 
@@ -270,6 +291,10 @@ class TranslateEngine {
             val payload = JSONObject().apply {
                 put("model", model)
                 put("temperature", 0.2)
+                // ⚠️ 必须设 max_tokens：否则批量 22 块的编号输出容易被截断，
+                // 导致后半部分解析为空（这就是"块22 译9"的直接原因之一）
+                // 每块约 60 token，留 2 倍余量
+                put("max_tokens", minOf(4096, texts.size * 120 + 200))
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", sysPrompt))
                     put(JSONObject().put("role", "user").put("content", numbered))
@@ -317,18 +342,97 @@ class TranslateEngine {
         }
     }
 
-    private fun postJson(url: String, apiKey: String, body: String): String? {
+    // ============================================================
+    // 结构化 HTTP 结果 —— 区分限流/失败，而不是一律 null
+    // ============================================================
+
+    private sealed class HttpResult {
+        data class Ok(val body: String) : HttpResult()
+        /** 429 / 503：应退避后重试 */
+        data class RateLimited(val retryAfterMs: Long) : HttpResult()
+        /** 其他失败：重试没用，直接跳过 */
+        data class Failed(val code: Int, val msg: String) : HttpResult()
+        data class NetworkError(val msg: String) : HttpResult()
+    }
+
+    /**
+     * 带退避的 POST。
+     *
+     * 旧版把 429/超时/500 全变成 null，导致：
+     * - 限流时立即判失败，13 块白白丢掉
+     * - 也无法告诉用户"你被限流了"
+     *
+     * 新版识别 429 并指数退避，最多重试 2 次。
+     */
+    private fun postJsonWithBackoff(url: String, apiKey: String, body: String): HttpResult {
+        var attempt = 0
+        while (true) {
+            val r = doPost(url, apiKey, body)
+            if (r is HttpResult.Ok || r is HttpResult.Failed) return r
+
+            if (r is HttpResult.RateLimited) {
+                if (attempt >= 2) return r
+                val wait = r.retryAfterMs.coerceIn(500L, 4000L)
+                try { Thread.sleep(wait) } catch (_: InterruptedException) { return r }
+                attempt++
+                continue
+            }
+            // NetworkError：重试一次
+            if (attempt >= 1) return r
+            try { Thread.sleep(400) } catch (_: InterruptedException) { return r }
+            attempt++
+        }
+    }
+
+    private fun doPost(url: String, apiKey: String, body: String): HttpResult {
         return try {
             val req = Request.Builder().url(url)
                 .header("Authorization", "Bearer $apiKey")
                 .header("Content-Type", "application/json")
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
+
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body?.string()
+                val code = resp.code
+                if (code == 429 || code == 503) {
+                    // 优先读 Retry-After，否则按 1.5 秒
+                    val ra = resp.header("Retry-After")?.toLongOrNull()?.let { it * 1000 }
+                        ?: 1500L
+                    return HttpResult.RateLimited(ra)
+                }
+                if (!resp.isSuccessful) {
+                    val err = resp.body?.string()?.take(200) ?: ""
+                    return HttpResult.Failed(code, err)
+                }
+                val txt = resp.body?.string()
+                if (txt.isNullOrBlank()) return HttpResult.Failed(code, "空响应")
+                HttpResult.Ok(txt)
             }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) {
+            HttpResult.NetworkError(e.message ?: e.javaClass.simpleName)
+        }
     }
+
+    /** 记录最近一次的失败原因，供诊断显示 */
+    @Volatile
+    private var lastError: String = ""
+
+    private fun postJson(url: String, apiKey: String, body: String): String? {
+        when (val r = postJsonWithBackoff(url, apiKey, body)) {
+            is HttpResult.Ok -> { lastError = ""; return r.body }
+            is HttpResult.RateLimited -> { lastError = "被限流(429)，已退避重试仍失败"; return null }
+            is HttpResult.Failed -> { lastError = "HTTP ${r.code}: ${r.msg}"; return null }
+            is HttpResult.NetworkError -> { lastError = "网络错误: ${r.msg}"; return null }
+        }
+    }
+
+    /** 供诊断读取 */
+    fun getLastError(): String = lastError
+
+    /** 最近一次翻译的失败统计，供 UI 显示 */
+    @Volatile
+    var lastFailureSummary: String = ""
+        private set
 
     private fun parseNumbered(content: String, expected: Int): List<String?>? {
         val out = MutableList<String?>(expected) { null }
