@@ -42,6 +42,9 @@ class MainActivity : AppCompatActivity() {
     private val uiHandler = Handler(Looper.getMainLooper())
     private var refreshPending = false
 
+    /** UI 观察者，onResume 注册 / onPause 注销 */
+    private var uiListener: ((Unit) -> Unit)? = null
+
     private var downloadReceiver: BroadcastReceiver? = null
     private var pendingVersion: String = ""
 
@@ -423,7 +426,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        BatchState.listener = {
+        // ⚠️ v3.1.1：改用 addListener 而非赋值，
+        // 否则会覆盖 Service 的观察者，导致通知栏进度冻结
+        uiListener = {
             if (!refreshPending) {
                 refreshPending = true
                 uiHandler.post {
@@ -432,12 +437,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        uiListener?.let { BatchState.addListener(it) }
         refreshUi()
     }
 
     override fun onPause() {
         super.onPause()
-        BatchState.listener = null
+        // 只注销自己的观察者，不影响 Service
+        uiListener?.let { BatchState.removeListener(it) }
+        uiListener = null
     }
 
     override fun onDestroy() {

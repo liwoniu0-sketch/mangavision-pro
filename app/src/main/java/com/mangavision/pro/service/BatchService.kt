@@ -45,6 +45,9 @@ class BatchService : Service() {
     private lateinit var orchestrator: PipelineOrchestrator
     private lateinit var translateEngine: TranslateEngine
 
+    /** 通知刷新观察者，用于 onDestroy 注销 */
+    private var notifyListener: ((Unit) -> Unit)? = null
+
     private val NOTIF_ID = 0x4D56 // 'MV'
     private val CHANNEL_ID = "manga_batch"
 
@@ -61,8 +64,9 @@ class BatchService : Service() {
             eraser = Eraser(),
             typesetter = Typesetter()
         )
-        // 状态变化时刷新通知
-        BatchState.listener = { updateNotification() }
+        // 状态变化时刷新通知（注册观察者，不覆盖 Activity 的回调）
+        notifyListener = { updateNotification() }
+        BatchState.addListener(notifyListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -258,7 +262,9 @@ class BatchService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        BatchState.listener = null
+        // 只注销自己注册的那个观察者，不影响 Activity
+        notifyListener?.let { BatchState.removeListener(it) }
+        notifyListener = null
         job?.cancel()
         scope.cancel()
         try { orchestrator.close() } catch (_: Exception) {}

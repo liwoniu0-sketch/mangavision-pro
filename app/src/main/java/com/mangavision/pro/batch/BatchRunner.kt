@@ -71,8 +71,38 @@ object BatchState {
     private val paused = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
 
-    /** 进度回调；Service 用它更新通知，UI 用它刷新列表 */
-    @Volatile var listener: ((Unit) -> Unit)? = null
+    /**
+     * 进度观察者集合。
+     *
+     * ⚠️ v3.1.1 关键修复：
+     * 旧版是**单槽变量** `var listener: ((Unit)->Unit)?`，
+     * Service 和 Activity 会互相覆盖 —— 谁后写谁生效，另一方收不到通知。
+     *
+     * 表现：停在 App 界面时进度**完全冻结**（Activity 的 listener 被 Service 覆盖），
+     * 切到桌面再切回来（onPause 置 null → onResume 重设）才恢复刷新。
+     *
+     * 现在改为**多观察者列表**，Service 和 Activity 可以同时收到通知。
+     */
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<(Unit) -> Unit>()
+
+    /** 注册观察者（返回取消注册的句柄） */
+    fun addListener(l: (Unit) -> Unit) {
+        listeners.add(l)
+    }
+
+    /** 移除观察者 */
+    fun removeListener(l: (Unit) -> Unit) {
+        listeners.remove(l)
+    }
+
+    /** 兼容旧写法：设置=清空后添加单个；置 null=清空全部 */
+    @Deprecated("请使用 addListener / removeListener")
+    var listener: ((Unit) -> Unit)?
+        get() = listeners.firstOrNull()
+        set(value) {
+            listeners.clear()
+            if (value != null) listeners.add(value)
+        }
 
     // ---------- 生命周期控制 ----------
 
@@ -195,7 +225,10 @@ object BatchState {
     internal fun incSkipped() { totalSkipped++; notifyChanged() }
 
     private fun notifyChanged() {
-        try { listener?.invoke(Unit) } catch (_: Exception) {}
+        // 通知所有观察者，单个异常不影响其他
+        for (l in listeners) {
+            try { l(Unit) } catch (_: Exception) {}
+        }
     }
 
     val progressPercent: Int
