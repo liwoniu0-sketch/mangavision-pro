@@ -71,8 +71,37 @@ class SettingsActivity : AppCompatActivity() {
         // ===== 连通性测试 =====
         binding.btnTestLlm.setOnClickListener { testLlm() }
         binding.btnTestSensitive.setOnClickListener { testSensitive() }
+        binding.btnDiagnose.setOnClickListener { runDiagnose() }
         binding.btnTestGoogle.setOnClickListener { testFree("google") }
         binding.btnTestEdge.setOnClickListener { testFree("edge") }
+    }
+
+    /**
+     * 端到端链路诊断。
+     * 这是定位"测试通过但实际任务失败"的关键工具——
+     * 因为它同时测了**单条**和**批量**两条路径。
+     */
+    private fun runDiagnose() {
+        val cfg = buildCfg()
+        if (cfg.llmApiUrl.isBlank() || cfg.llmApiKey.isBlank()) {
+            showResult("❌ 请先填写接口地址和 API Key")
+            return
+        }
+        binding.btnDiagnose.isEnabled = false
+        binding.btnDiagnose.text = getString(com.mangavision.pro.R.string.testing)
+        showResult("正在执行端到端诊断，约需 10~30 秒…")
+
+        lifecycleScope.launch {
+            val engine = TranslateEngine()
+            val report = withContext(Dispatchers.IO) { engine.diagnose(cfg) }
+            binding.btnDiagnose.isEnabled = true
+            binding.btnDiagnose.text = getString(com.mangavision.pro.R.string.btn_diagnose)
+
+            showResult(report + "\n\n【判读方法】\n" +
+                "· 若『单条』✅ 但『批量』❌ → 模型不支持编号格式，已在 v2.9.1 修复为自动降级逐条\n" +
+                "· 若两项都 ❌ → Key/模型/额度问题\n" +
+                "· 若『Google』❌ 且 LLM ❌ → 无可用通道")
+        }
     }
 
     /** 敏感词测试：这是本版针对"AI 拒翻"的核心验证功能 */
