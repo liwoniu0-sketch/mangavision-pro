@@ -34,7 +34,14 @@
     <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_engine">翻译引擎</string>
-    <string name="settings_engine_desc">留空则自动使用免费的 Google / 微软翻译接口</string>
+    <string name="settings_engine_desc">留空则不启用大模型，自动使用免费的 Google / 微软翻译接口</string>
+    <string name="settings_ocr">OCR 文字识别引擎</string>
+    <string name="settings_ocr_desc">ML Kit 为本地离线模型，零成本零延迟，推荐优先使用</string>
+    <string name="label_translate_provider">选择翻译服务商</string>
+    <string name="provider_auto">自动选择（推荐）</string>
+    <string name="ocr_auto">自动判别语种（推荐）</string>
+    <string name="ocrspace_key">OCR.space API Key（可选）</string>
+    <string name="ocrspace_key_hint">留空则使用内置测试 Key，可能不稳定</string>
     <string name="settings_appearance">翻译外观</string>
     <string name="settings_about">关于与更新</string>
 

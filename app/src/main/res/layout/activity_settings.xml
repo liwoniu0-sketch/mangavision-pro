@@ -38,13 +38,43 @@
                     android:textStyle="bold"
                     android:textColor="@color/text_primary" />
 
+                <!-- 翻译引擎选择 -->
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/label_translate_provider"
+                    android:textSize="12sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="6dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTranslateProvider"
+                    style="@style/Btn.Neutral"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:text="@string/provider_auto"
+                    android:textSize="13sp"
+                    android:gravity="start|center_vertical"
+                    android:paddingStart="16dp" />
+
+                <TextView
+                    android:id="@+id/textTranslateDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="11sp"
+                    android:textColor="@color/text_hint"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingExtra="3dp" />
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="@string/settings_engine_desc"
                     android:textSize="12sp"
                     android:textColor="@color/text_secondary"
-                    android:layout_marginTop="5dp"
+                    android:layout_marginTop="12dp"
                     android:layout_marginBottom="14dp" />
 
                 <!-- 接口地址 -->
@@ -170,6 +200,80 @@
                         android:text="@string/btn_test_edge"
                         android:textSize="12sp" />
                 </LinearLayout>
+            </LinearLayout>
+        </androidx.cardview.widget.CardView>
+
+        <!-- ===== OCR 引擎选择 ===== -->
+        <androidx.cardview.widget.CardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="2dp"
+            app:cardBackgroundColor="#FFFFFF">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_ocr"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="@color/text_primary" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_ocr_desc"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_secondary"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="12dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOcrProvider"
+                    style="@style/Btn.Neutral"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:text="@string/ocr_auto"
+                    android:textSize="13sp"
+                    android:gravity="start|center_vertical"
+                    android:paddingStart="16dp" />
+
+                <TextView
+                    android:id="@+id/textOcrDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="11sp"
+                    android:textColor="@color/text_hint"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingExtra="3dp" />
+
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/layoutOcrKey"
+                    style="@style/Til.Boxed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/ocrspace_key"
+                    app:helperText="@string/ocrspace_key_hint"
+                    app:helperTextEnabled="true"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editOcrKey"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text"
+                        android:textSize="13sp"
+                        android:textColor="@color/text_primary" />
+                </com.google.android.material.textfield.TextInputLayout>
             </LinearLayout>
         </androidx.cardview.widget.CardView>
 

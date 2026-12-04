@@ -49,14 +49,26 @@ class MlKitOcrEngine(private val context: Context) {
      * 识别一页。
      *
      * @param bitmap 页面位图
-     * @param preferLang 期望语种；null 表示自动探测（会依次尝试中文→日文→拉丁）
+     * @param preferLang 期望语种；null 表示自动探测
+     * @param forceScript 显式指定脚本（chinese/japanese/korean/latin）；
+     *                    null 表示按 preferLang 或自动判别。用户手动选引擎时走这里。
      */
     suspend fun recognize(
         bitmap: Bitmap,
-        preferLang: Lang? = null
+        preferLang: Lang? = null,
+        forceScript: String? = null
     ): Pair<List<TextBox>, Lang> = withContext(Dispatchers.Default) {
 
-        val scripts = when (preferLang) {
+        val scripts: List<String> = if (forceScript != null) {
+            // 用户显式选择：只试指定脚本，其后留一个兜底
+            val fallback = when (forceScript) {
+                "japanese" -> "chinese"
+                "chinese" -> "japanese"
+                "korean" -> "latin"
+                else -> "chinese"
+            }
+            listOf(forceScript, fallback)
+        } else when (preferLang) {
             Lang.JAPANESE -> listOf("japanese", "chinese", "latin")
             Lang.CHINESE -> listOf("chinese", "japanese", "latin")
             Lang.KOREAN -> listOf("korean", "latin")

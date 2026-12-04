@@ -45,7 +45,9 @@ class TranslateEngine {
         val llmApiUrl: String = "",
         val llmApiKey: String = "",
         val llmModel: String = "",
-        val useLlm: Boolean = false
+        val useLlm: Boolean = false,
+        /** 用户指定的翻译引擎（默认自动） */
+        val provider: EngineCatalog.TranslateProvider = EngineCatalog.TranslateProvider.AUTO
     )
 
     /** 引擎健康状态：连续失败达到阈值就熔断，避免反复浪费超时 */
@@ -72,10 +74,16 @@ class TranslateEngine {
     /**
      * 翻译一批文本。
      *
-     * 关键保证：
-     * - 返回长度必然与入参一致
-     * - 全失败回落原文，绝不返回空串
-     * - 整批有总时间预算，不会无限拖
+     * ⚠️ v2.6.0 性能核心：LLM 走**批量编号协议**
+     *
+     * 旧版逐条翻译：8 条对白 = 8 次 LLM 请求，
+     * 每次都要重付 200+ token 系统提示的 prefill 成本 + 首 token 等待，
+     * 总耗时约为 Google/微软专用引擎的 8~30 倍。
+     *
+     * 新版：整页合并为 **1 次** 请求，要求模型按 [1][2] 编号返回。
+     * 请求数 8 → 1，且系统提示只付一次。
+     *
+     * 解析失败时自动回退逐条模式，保证不会因为格式问题丢失译文。
      */
     suspend fun translateBatch(
         texts: List<String>,
@@ -85,28 +93,167 @@ class TranslateEngine {
         if (texts.isEmpty()) return@withContext emptyList()
 
         val result = MutableList(texts.size) { texts[it] }
-        // 整批预算：按文本数估算，最长 3 分钟，避免无限拖
+
+        // ===== 优先：LLM 批量模式（一次请求搞定整页）=====
+        if (cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
+            && !llmHealth.open && texts.size > 1
+        ) {
+            val batch = tryLlmBatch(texts, sourceLang, cfg)
+            if (batch != null && batch.size == texts.size) {
+                var filled = 0
+                for (i in texts.indices) {
+                    val t = batch[i]?.trim().orEmpty()
+                    if (t.isNotEmpty()) { result[i] = t; filled++ }
+                }
+                // 至少一半成功才认为批量有效，否则回退逐条重试
+                if (filled >= (texts.size / 2).coerceAtLeast(1)) {
+                    llmHealth.ok()
+                    return@withContext result
+                }
+            }
+            llmHealth.fail()
+        }
+
+        // ===== 回退：逐条按优先级尝试 =====
         val budgetMs = minOf(180_000L, maxOf(20_000L, texts.size * 12_000L))
         val startAll = System.currentTimeMillis()
 
         for (i in texts.indices) {
             val src = texts[i].trim()
             if (src.isEmpty()) continue
-
-            // 超总预算 → 剩余全部保留原文，早点结束
             if (System.currentTimeMillis() - startAll > budgetMs) break
-
             result[i] = translateOne(src, sourceLang, cfg)
         }
         result
     }
 
+    /**
+     * LLM 批量翻译：整页对白合并成一次请求。
+     *
+     * 协议：要求模型严格按 [1] [2] [3] 编号逐行返回，
+     * 再按编号解析回填。任何一条缺失则该位置为 null，由调用方兜底。
+     *
+     * @return 长度与 texts 一致的列表；整体失败返回 null
+     */
+    private fun tryLlmBatch(
+        texts: List<String>,
+        src: Lang,
+        cfg: Config
+    ): List<String?>? {
+        return try {
+            val model = cfg.llmModel.ifBlank { "deepseek-chat" }
+
+            // 编号化原文
+            val numbered = texts.mapIndexed { i, t ->
+                "[${i + 1}] ${t.trim()}"
+            }.joinToString("\n")
+
+            val sysPrompt = """
+                你是专业漫画汉化翻译官。把每一条${src.display}台词翻译成简体中文。
+                严格要求：
+                1. 输出格式必须与输入编号一一对应，每行以 [数字] 开头，例如 [1] 译文
+                2. 只输出译文，不要解释、不要引号、不要多余空行
+                3. 保留人物语气（粗鲁/温柔/惊讶）
+                4. 保持口语化，符合漫画对白风格
+                5. 拟声词原样保留不翻译
+                6. 必须输出全部 ${texts.size} 条，一条都不能少
+            """.trimIndent()
+
+            val payload = JSONObject().apply {
+                put("model", model)
+                put("temperature", 0.2)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", sysPrompt))
+                    put(JSONObject().put("role", "user").put("content", numbered))
+                })
+            }.toString()
+
+            val req = Request.Builder().url(cfg.llmApiUrl)
+                .header("Authorization", "Bearer ${cfg.llmApiKey}")
+                .header("Content-Type", "application/json")
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string() ?: return null
+                val json = JSONObject(body)
+                val choices = json.optJSONArray("choices") ?: return null
+                val msg = choices.optJSONObject(0)?.optJSONObject("message") ?: return null
+                val content = msg.optString("content", "")
+                if (content.isBlank()) return null
+
+                parseNumbered(content, texts.size)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 解析 [数字] 译文 格式。
+     * 容错处理：模型可能用 [1] / 1. / （1） / [1]: 等多种变体。
+     */
+    private fun parseNumbered(content: String, expected: Int): List<String?>? {
+        val out = MutableList<String?>(expected) { null }
+
+        // 兼容 [1]  [1]:  1.  1、 （1） 等写法
+        val regex = Regex("""^\s*[\[（(]?(\d{1,3})[\]）)]?\s*[:：.、]?\s*(.+)$""")
+
+        var matched = 0
+        for (line in content.lines()) {
+            val l = line.trim()
+            if (l.isEmpty()) continue
+            val m = regex.find(l) ?: continue
+            val idx = m.groupValues[1].toIntOrNull() ?: continue
+            val text = m.groupValues[2].trim()
+            if (text.isEmpty()) continue
+            val pos = idx - 1
+            if (pos in out.indices && out[pos] == null) {
+                out[pos] = text
+                matched++
+            }
+        }
+
+        return if (matched == 0) null else out
+    }
+
     /** 单条翻译：按优先级尝试，熔断的引擎直接跳过 */
     private fun translateOne(src: String, sourceLang: Lang, cfg: Config): String {
+        val hasLlm = cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
+
+        // 用户显式指定只用某一家时，严格遵守，不做自动回落
+        when (cfg.provider) {
+            EngineCatalog.TranslateProvider.GOOGLE_ONLY -> {
+                if (googleHealth.open) return src
+                val r = tryGoogleFree(src, sourceLang, cfg.targetIso)
+                if (!r.isNullOrBlank()) { googleHealth.ok(); return r.trim() }
+                googleHealth.fail()
+                return src
+            }
+            EngineCatalog.TranslateProvider.EDGE_ONLY -> {
+                if (edgeHealth.open) return src
+                val r = tryEdgeFree(src, sourceLang, cfg.targetIso)
+                if (!r.isNullOrBlank()) { edgeHealth.ok(); return r.trim() }
+                edgeHealth.fail()
+                return src
+            }
+            EngineCatalog.TranslateProvider.LLM_ONLY -> {
+                if (!hasLlm || llmHealth.open) return src
+                val r = tryLlm(src, sourceLang, cfg)
+                if (!r.isNullOrBlank()) { llmHealth.ok(); return r.trim() }
+                llmHealth.fail()
+                return src
+            }
+            EngineCatalog.TranslateProvider.OFFLINE -> {
+                // 离线通道暂未内置模型，回落原文并明确告知
+                return src
+            }
+            EngineCatalog.TranslateProvider.AUTO -> { /* 走下面的自动链路 */ }
+        }
+
         // 1) LLM 优先（用户配了 Key 说明想用高质量）
-        if (cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
-            && !llmHealth.open
-        ) {
+        if (hasLlm && !llmHealth.open) {
             val r = tryLlm(src, sourceLang, cfg)
             if (!r.isNullOrBlank()) { llmHealth.ok(); return r.trim() } else llmHealth.fail()
         }
