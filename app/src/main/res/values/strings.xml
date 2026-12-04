@@ -60,6 +60,10 @@
 
     <!-- 连通性测试 -->
     <string name="btn_test_llm">🔌 测试 AI 大模型连通性</string>
+    <string name="btn_test_sensitive">🔞 测试敏感词能否翻译</string>
+    <string name="test_sensitive_desc">用含暴力/粗俗词的台词实测，检测该模型是否会拒答</string>
+    <string name="relay_url">自建中转地址（可选）</string>
+    <string name="relay_url_hint">留空不启用；填了会在免费通道失败时兜底</string>
     <string name="btn_test_google">测 Google 免费</string>
     <string name="btn_test_edge">测 Edge 免费</string>
     <string name="test_free_engine">免费通道连通性（不通时会自动熔断，不拖慢翻译）</string>

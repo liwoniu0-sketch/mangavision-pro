@@ -134,9 +134,9 @@ class BatchService : Service() {
             llmApiUrl = prefs.llmUrl,
             llmApiKey = prefs.llmKey,
             llmModel = prefs.llmModel,
-            // LLM_ONLY 或 AUTO 且已配置时才启用 LLM
             useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank(),
-            provider = provider
+            provider = provider,
+            relayUrl = prefs.relayUrl
         )
         return PipelineOrchestrator.Options(
             sourceLang = null,
