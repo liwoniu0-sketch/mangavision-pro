@@ -47,19 +47,31 @@ class TranslateEngine {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)   // 45s → 10s，快速失败
-        .writeTimeout(10, TimeUnit.SECONDS)
+        // ⚠️ v3.2.0 关键修复：
+        // 旧值 10 秒会杀死正常请求！
+        // DeepSeek 生成 8 块译文(约480 token)需要 15~30 秒，
+        // 10 秒必然超时 → 降级逐条 → 逐条也超时 → 204 秒全白等。
+        //
+        // 现在：连接快速失败(8s)，但允许生成慢慢跑(90s)。
+        // 真正的保护靠"总预算"而不是单请求超时。
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build()
 
     /**
      * 并发路数。
      *
-     * ⚠️ 从 4 降到 2：
-     * 实测 4 路并发极易触发 429，反而更慢（13/22 块失败）。
-     * 2 路 + 退避重试，总成功率更高。
+     * ⚠️ 权衡：
+     * - 太大会触发中转 API 的并发限制，反而更慢
+     * - 太小则整页耗时线性增长
+     * 3 路 + 5 块/片 是实测较稳的组合。
      */
-    private val concurrency = 2
+    private val concurrency = 3
+
+    /** 每片块数：5 块比 8 块更容易一次成功 */
+    private val chunkSize = 5
 
     data class Config(
         val targetIso: String = "zh-CN",
@@ -190,54 +202,87 @@ class TranslateEngine {
     ): List<String> = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext emptyList()
 
-        // 每页重置熔断，避免越跑越慢
         resetHealth()
+        val tStart = System.currentTimeMillis()
 
         val result = MutableList(texts.size) { texts[it] }
         val hasLlm = cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
 
-        // ===== 1) 批量分片（每片最多 8 块，避免单次过长被截断）=====
+        // 总预算：保证界面不会卡死超过这个时间
+        // 按块数估算，最少 30 秒，最多 120 秒
+        val budgetMs = (texts.size * 4000L).coerceIn(30_000L, 120_000L)
+        fun overBudget() = System.currentTimeMillis() - tStart > budgetMs
+
+        // ===== 1) 分片批量（主力路径）=====
         if (hasLlm && texts.size > 1) {
-            val chunks = texts.indices.chunked(8)
-            val sem = Semaphore(concurrency)
-            coroutineScope {
-                chunks.map { idxs ->
-                    async {
-                        sem.withPermit {
-                            val subTexts = idxs.map { texts[it] }
-                            val batch = callLlmBatch(
-                                subTexts, sourceLang, cfg,
-                                promptBatch(sourceLang, subTexts.size)
-                            )
-                            if (batch != null) {
-                                batch.forEachIndexed { k, t ->
-                                    val real = t?.trim().orEmpty()
-                                    if (real.isNotEmpty() && real != subTexts[k].trim()) {
-                                        result[idxs[k]] = real
+            // 先试整页一次（最好的上下文一致性），失败再分片
+            var batchDone = false
+            if (!overBudget()) {
+                val whole = callLlmBatch(
+                    texts, sourceLang, cfg, promptBatch(sourceLang, texts.size)
+                )
+                if (whole != null) {
+                    var filled = 0
+                    whole.forEachIndexed { i, t ->
+                        val real = t?.trim().orEmpty()
+                        if (real.isNotEmpty() && real != texts[i].trim()) {
+                            result[i] = real
+                            filled++
+                        }
+                    }
+                    // 80% 以上成功就认为整页批量成功
+                    if (filled >= texts.size * 0.8) batchDone = true
+                }
+            }
+
+            // 整页失败 → 分片重试
+            if (!batchDone && !overBudget()) {
+                val chunks = texts.indices.chunked(chunkSize)
+                val sem = Semaphore(concurrency)
+                coroutineScope {
+                    chunks.map { idxs ->
+                        async {
+                            sem.withPermit {
+                                if (overBudget()) return@withPermit
+                                val subTexts = idxs.map { texts[it] }
+                                val batch = callLlmBatch(
+                                    subTexts, sourceLang, cfg,
+                                    promptBatch(sourceLang, subTexts.size)
+                                )
+                                if (batch != null) {
+                                    batch.forEachIndexed { k, t ->
+                                        val real = t?.trim().orEmpty()
+                                        if (real.isNotEmpty() && real != subTexts[k].trim()) {
+                                            result[idxs[k]] = real
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
             }
-            // 注意：不能在 coroutineScope 内部 return@withContext，
-            // 必须等它返回后在 withContext 作用域里判断
+
             if (result.indices.all { result[it] != texts[it].trim() }) {
                 return@withContext result
             }
         }
 
-        // ===== 2) 并发逐条补齐 =====
-        if (hasLlm) {
-            val pending = texts.indices.filter { result[it] == texts[it].trim() && texts[it].isNotBlank() }
+        // ===== 2) 逐条补齐（仅补未翻译的，且有预算限制）=====
+        if (hasLlm && !overBudget()) {
+            val pending = texts.indices.filter {
+                result[it] == texts[it].trim() && texts[it].isNotBlank()
+            }
             if (pending.isNotEmpty()) {
                 val sem = Semaphore(concurrency)
                 coroutineScope {
                     pending.map { i ->
                         async {
                             sem.withPermit {
-                                val t = callLlmSingle(texts[i], sourceLang, cfg, promptSingle(sourceLang))
+                                if (overBudget()) return@withPermit
+                                val t = callLlmSingle(
+                                    texts[i], sourceLang, cfg, promptSingle(sourceLang)
+                                )
                                 if (!t.isNullOrBlank() && !isRefusal(t, texts[i].length)
                                     && t.trim() != texts[i].trim()
                                 ) {
@@ -248,7 +293,6 @@ class TranslateEngine {
                     }.awaitAll()
                 }
             }
-            if (result.countIndexNotEmpty(texts) >= texts.size) return@withContext result
         }
 
         // ===== 3) 免费通道兜底（并发）=====
@@ -270,10 +314,6 @@ class TranslateEngine {
         result
     }
 
-    /** 统计已翻译条数 */
-    private fun List<String>.countIndexNotEmpty(orig: List<String>): Int =
-        indices.count { this[it] != orig[it].trim() }
-
     // ============================================================
     // LLM 批量
     // ============================================================
@@ -291,10 +331,11 @@ class TranslateEngine {
             val payload = JSONObject().apply {
                 put("model", model)
                 put("temperature", 0.2)
-                // ⚠️ 必须设 max_tokens：否则批量 22 块的编号输出容易被截断，
+                // ⚠️ 必须设 max_tokens：否则批量编号输出容易被截断，
                 // 导致后半部分解析为空（这就是"块22 译9"的直接原因之一）
-                // 每块约 60 token，留 2 倍余量
-                put("max_tokens", minOf(4096, texts.size * 120 + 200))
+                // 中文译文每块约 40~80 汉字 ≈ 60~120 token，
+                // 这里按 200 token/块 + 300 余量，充分覆盖
+                put("max_tokens", minOf(8192, texts.size * 200 + 300))
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", sysPrompt))
                     put(JSONObject().put("role", "user").put("content", numbered))
