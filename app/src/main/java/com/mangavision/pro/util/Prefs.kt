@@ -2,12 +2,15 @@ package com.mangavision.pro.util
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.mangavision.pro.engine.EngineCatalog
 
 /** 轻量配置存储 */
 class Prefs(context: Context) {
 
     private val sp: SharedPreferences =
         context.getSharedPreferences("mvp_prefs", Context.MODE_PRIVATE)
+
+    // ---------- 翻译引擎 ----------
 
     var llmUrl: String
         get() = sp.getString("llm_url", "") ?: ""
@@ -21,12 +24,38 @@ class Prefs(context: Context) {
         get() = sp.getString("llm_model", "deepseek-chat") ?: "deepseek-chat"
         set(v) = sp.edit().putString("llm_model", v).apply()
 
+    /** 用户选择的翻译引擎 */
+    var translateProviderId: String
+        get() = sp.getString("translate_provider", "auto") ?: "auto"
+        set(v) = sp.edit().putString("translate_provider", v).apply()
+
+    val translateProvider: EngineCatalog.TranslateProvider
+        get() = EngineCatalog.TranslateProvider.byId(translateProviderId)
+
+    // ---------- OCR 引擎 ----------
+
+    /** 用户选择的 OCR 引擎 */
+    var ocrProviderId: String
+        get() = sp.getString("ocr_provider", "auto") ?: "auto"
+        set(v) = sp.edit().putString("ocr_provider", v).apply()
+
+    val ocrProvider: EngineCatalog.OcrProvider
+        get() = EngineCatalog.OcrProvider.byId(ocrProviderId)
+
+    /** OCR.space 用户自己的 Key（可选，为空则用内置测试 Key） */
+    var ocrSpaceKey: String
+        get() = sp.getString("ocrspace_key", "") ?: ""
+        set(v) = sp.edit().putString("ocrspace_key", v).apply()
+
+    // ---------- 外观 ----------
+
     /** 竖排输出开关 */
     var verticalOutput: Boolean
         get() = sp.getBoolean("vertical_output", false)
         set(v) = sp.edit().putBoolean("vertical_output", v).apply()
 
-    /** 上次选择的导出文件夹（记住，免去每次重选） */
+    // ---------- 输出目录 ----------
+
     var lastOutputUri: String
         get() = sp.getString("last_output_uri", "") ?: ""
         set(v) = sp.edit().putString("last_output_uri", v).apply()

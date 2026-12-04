@@ -11,6 +11,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
+import com.mangavision.pro.engine.EngineCatalog
 import com.mangavision.pro.engine.TranslateEngine
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
@@ -53,6 +54,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.editModel.setText(prefs.llmModel)
         binding.checkVertical.isChecked = prefs.verticalOutput
         binding.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
+        binding.editOcrKey.setText(prefs.ocrSpaceKey)
+
+        // 初始化引擎选择器
+        updateTranslateProviderLabel(prefs.translateProvider)
+        updateOcrProviderLabel(prefs.ocrProvider)
+
+        binding.btnTranslateProvider.setOnClickListener { pickTranslateProvider() }
+        binding.btnOcrProvider.setOnClickListener { pickOcrProvider() }
 
         binding.btnSave.setOnClickListener { save() }
         binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
@@ -63,12 +72,65 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnTestEdge.setOnClickListener { testFree("edge") }
     }
 
+    // ---------- 引擎选择器 ----------
+
+    private var selectedTranslateProvider = EngineCatalog.TranslateProvider.AUTO
+    private var selectedOcrProvider = EngineCatalog.OcrProvider.AUTO
+
+    private fun pickTranslateProvider() {
+        val items = EngineCatalog.TranslateProvider.entries
+        val labels = items.map { "${it.display}\n${it.desc}" }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.label_translate_provider)
+            .setItems(labels) { _, which ->
+                selectedTranslateProvider = items[which]
+                updateTranslateProviderLabel(selectedTranslateProvider)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickOcrProvider() {
+        val items = EngineCatalog.OcrProvider.entries
+        val labels = items.map {
+            "${it.display}${if (it.offline) "  [离线]" else "  [在线]"}\n${it.desc}"
+        }.toTypedArray()
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_ocr)
+            .setItems(labels) { _, which ->
+                selectedOcrProvider = items[which]
+                updateOcrProviderLabel(selectedOcrProvider)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun updateTranslateProviderLabel(p: EngineCatalog.TranslateProvider) {
+        selectedTranslateProvider = p
+        binding.btnTranslateProvider.text = p.display
+        binding.textTranslateDesc.text = p.desc
+    }
+
+    private fun updateOcrProviderLabel(p: EngineCatalog.OcrProvider) {
+        selectedOcrProvider = p
+        binding.btnOcrProvider.text = p.display
+        binding.textOcrDesc.text = p.desc
+        // 只有选了 OCR.space 才显示 Key 输入框
+        binding.layoutOcrKey.visibility =
+            if (p == EngineCatalog.OcrProvider.OCRSPACE) View.VISIBLE else View.GONE
+    }
+
     private fun save() {
         prefs.llmUrl = binding.editApiUrl.text?.toString()?.trim() ?: ""
         prefs.llmKey = binding.editApiKey.text?.toString()?.trim() ?: ""
         prefs.llmModel = binding.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
             ?: "deepseek-chat"
         prefs.verticalOutput = binding.checkVertical.isChecked
+        prefs.translateProviderId = selectedTranslateProvider.id
+        prefs.ocrProviderId = selectedOcrProvider.id
+        prefs.ocrSpaceKey = binding.editOcrKey.text?.toString()?.trim() ?: ""
         Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
         finish()
     }

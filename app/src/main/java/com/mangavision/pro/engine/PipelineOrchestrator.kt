@@ -40,11 +40,21 @@ class PipelineOrchestrator(
     private val typesetter: Typesetter
 ) {
 
+    /** OCR.space 在线引擎，按需懒加载 */
+    private val ocrSpaceEngine by lazy { OcrSpaceEngine() }
+
     data class Options(
         val sourceLang: Lang? = null,          // null = 自动探测
         val translateConfig: TranslateEngine.Config = TranslateEngine.Config(),
         val style: Typesetter.Style = Typesetter.Style(),
-        val eraseOriginal: Boolean = true
+        val eraseOriginal: Boolean = true,
+        /** 用户选择的 OCR 引擎 */
+        val ocrProvider: EngineCatalog.OcrProvider = EngineCatalog.OcrProvider.AUTO,
+        /** 用户选择的翻译引擎 */
+        val translateProvider: EngineCatalog.TranslateProvider =
+            EngineCatalog.TranslateProvider.AUTO,
+        /** OCR.space 自定义 Key（可为空） */
+        val ocrSpaceKey: String = ""
     )
 
     data class PageOutcome(
@@ -79,9 +89,31 @@ class PipelineOrchestrator(
         var lang: Lang = options.sourceLang ?: Lang.LATIN
 
         try {
-            // ===== Stage 1: 识别 =====
+            // ===== Stage 1: 识别（按用户选择的 OCR 引擎）=====
             onStage?.invoke("识别文字")
-            val (recognized, detectedLang) = ocrEngine.recognize(original, options.sourceLang)
+            val recognized: List<TextBox>
+            val detectedLang: Lang
+
+            when (options.ocrProvider) {
+                EngineCatalog.OcrProvider.OCRSPACE -> {
+                    // 在线兜底引擎
+                    val srcLang = options.sourceLang ?: Lang.JAPANESE
+                    recognized = ocrSpaceEngine.recognize(
+                        original, options.ocrSpaceKey, srcLang
+                    )
+                    detectedLang = srcLang
+                }
+                else -> {
+                    // ML Kit 离线：显式指定脚本或自动判别
+                    val script = EngineCatalog.scriptFor(options.ocrProvider)
+                    val presetLang = EngineCatalog.langFor(options.ocrProvider)
+                        ?: options.sourceLang
+                    val r = ocrEngine.recognize(original, presetLang, script)
+                    recognized = r.first
+                    detectedLang = r.second
+                }
+            }
+
             boxes = recognized
             lang = options.sourceLang ?: detectedLang
 

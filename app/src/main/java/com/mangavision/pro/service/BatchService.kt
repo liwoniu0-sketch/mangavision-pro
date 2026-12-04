@@ -128,17 +128,23 @@ class BatchService : Service() {
 
     private fun buildOptions(): PipelineOrchestrator.Options {
         val prefs = com.mangavision.pro.util.Prefs(this)
+        val provider = prefs.translateProvider
         val cfg = TranslateEngine.Config(
             targetIso = "zh-CN",
             llmApiUrl = prefs.llmUrl,
             llmApiKey = prefs.llmKey,
             llmModel = prefs.llmModel,
-            useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank()
+            // LLM_ONLY 或 AUTO 且已配置时才启用 LLM
+            useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank(),
+            provider = provider
         )
         return PipelineOrchestrator.Options(
             sourceLang = null,
             translateConfig = cfg,
-            style = Typesetter.Style(allowVertical = prefs.verticalOutput)
+            style = Typesetter.Style(allowVertical = prefs.verticalOutput),
+            ocrProvider = prefs.ocrProvider,
+            translateProvider = provider,
+            ocrSpaceKey = prefs.ocrSpaceKey
         )
     }
 
