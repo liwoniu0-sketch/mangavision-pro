@@ -320,10 +320,15 @@ class BatchRunner(
                 outcome.output.recycle()
 
                 if (wrote) {
-                    // 诊断统计 + 分阶段耗时
+                    // 诊断统计 + 分阶段耗时 + 失败原因
                     val s = outcome.stats
-                    val diag = "识别${s.detected} 块${s.blocks} 译${s.translated} 画${s.drawn} · " +
-                        "OCR ${s.ocrMs}ms 翻译 ${s.translateMs}ms 共 ${s.totalMs}ms"
+                    val diag = buildString {
+                        append("识别${s.detected} 块${s.blocks} 译${s.translated} 画${s.drawn}")
+                        append(" · OCR ${s.ocrMs}ms 翻译 ${s.translateMs}ms")
+                        if (s.lastError.isNotBlank()) {
+                            append("\n⚠ ").append(s.lastError)
+                        }
+                    }
                     BatchState.updateItem(index) {
                         it.copy(
                             state = BatchState.ItemStatus.State.SUCCESS,
