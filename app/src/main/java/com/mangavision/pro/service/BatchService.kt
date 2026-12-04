@@ -65,8 +65,10 @@ class BatchService : Service() {
             typesetter = Typesetter()
         )
         // 状态变化时刷新通知（注册观察者，不覆盖 Activity 的回调）
-        notifyListener = { updateNotification() }
-        BatchState.addListener(notifyListener)
+        // 注意：用局部变量而非可变属性，避免 Kotlin 智能转换失败
+        val notifier: (Unit) -> Unit = { updateNotification() }
+        notifyListener = notifier
+        BatchState.addListener(notifier)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
