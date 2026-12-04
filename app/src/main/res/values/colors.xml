@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 品牌色 -->
     <color name="brand_primary">#FF6B35</color>
-    <color name="brand_primary_dark">#E85A28</color>
-    <color name="brand_dark">#2D3142</color>
-    <color name="bg_page">#F4F5F7</color>
+    <color name="brand_primary_dark">#D14A16</color>
+    <color name="brand_primary_light">#FFEFE8</color>
+    <color name="brand_secondary">#3D5A80</color>
+
+    <!-- 背景与文字 -->
+    <color name="bg_page">#F2F3F5</color>
+    <color name="bg_input">#F7F8FA</color>
     <color name="text_primary">#1A1A1A</color>
-    <color name="text_secondary">#888888</color>
-    <color name="dot_pending">#D0D0D0</color>
-    <color name="dot_success">#4CAF50</color>
-    <color name="dot_failed">#D9534F</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="text_hint">#9CA3AF</color>
+    <color name="border">#D5D8DE</color>
+
+    <!-- 状态色 -->
+    <color name="success">#2E9E5B</color>
+    <color name="success_light">#E8F6EE</color>
+    <color name="danger">#D9363E</color>
+    <color name="danger_light">#FDECEC</color>
+    <color name="warning">#E8A33D</color>
+
+    <color name="dot_pending">#C4C9D2</color>
+    <color name="dot_success">#2E9E5B</color>
+    <color name="dot_failed">#D9363E</color>
 </resources>

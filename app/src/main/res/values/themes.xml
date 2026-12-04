@@ -1,16 +1,85 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MangaVisionPro" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+    <!-- 强制浅色主题：彻底避免深色模式下白底白字不可见 -->
+    <style name="Theme.MangaVisionPro" parent="Theme.MaterialComponents.Light.NoActionBar">
         <item name="colorPrimary">@color/brand_primary</item>
         <item name="colorPrimaryVariant">@color/brand_primary_dark</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">@color/brand_dark</item>
+        <item name="colorSecondary">@color/brand_secondary</item>
         <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="colorError">@color/danger</item>
         <item name="android:windowBackground">@color/bg_page</item>
-        <!-- 状态栏透明，由代码按 inset 处理，避免内容被遮挡 -->
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@color/bg_page</item>
+        <item name="android:statusBarColor">@color/brand_primary</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <!-- ===== 按钮样式：气泡感 + 明确底色 ===== -->
+
+    <!-- 主按钮：品牌橙，白字 -->
+    <style name="Btn.Primary" parent="Widget.MaterialComponents.Button">
+        <item name="backgroundTint">@color/brand_primary</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="elevation">2dp</item>
+    </style>
+
+    <!-- 次要按钮：浅橙底 + 橙字 + 橙描边 -->
+    <style name="Btn.Secondary" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="backgroundTint">@color/brand_primary_light</item>
+        <item name="android:textColor">@color/brand_primary_dark</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="strokeColor">@color/brand_primary</item>
+        <item name="strokeWidth">1.5dp</item>
+    </style>
+
+    <!-- 灰调按钮：浅灰底 + 深灰字 -->
+    <style name="Btn.Neutral" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="backgroundTint">@color/bg_input</item>
+        <item name="android:textColor">@color/text_primary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="strokeColor">@color/border</item>
+        <item name="strokeWidth">1.5dp</item>
+    </style>
+
+    <!-- 危险按钮：浅红底 + 红字 -->
+    <style name="Btn.Danger" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="backgroundTint">@color/danger_light</item>
+        <item name="android:textColor">@color/danger</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="cornerRadius">14dp</item>
+        <item name="strokeColor">@color/danger</item>
+        <item name="strokeWidth">1.5dp</item>
+    </style>
+
+    <!-- 输入框样式：白底 + 明确灰色边框 -->
+    <style name="Til.Boxed" parent="Widget.MaterialComponents.TextInputLayout.OutlinedBox">
+        <item name="boxStrokeColor">@color/brand_primary</item>
+        <item name="boxStrokeWidth">1.5dp</item>
+        <item name="boxStrokeWidthFocused">2dp</item>
+        <item name="boxBackgroundColor">@color/bg_input</item>
+        <item name="boxCornerRadiusTopStart">12dp</item>
+        <item name="boxCornerRadiusTopEnd">12dp</item>
+        <item name="boxCornerRadiusBottomStart">12dp</item>
+        <item name="boxCornerRadiusBottomEnd">12dp</item>
+        <item name="hintTextColor">@color/brand_primary_dark</item>
+        <item name="android:textColorHint">@color/text_hint</item>
     </style>
 </resources>
