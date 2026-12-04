@@ -300,7 +300,7 @@ class SettingsActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@SettingsActivity)
                         .setTitle("自动下载失败")
                         .setMessage("所有下载源均失败，是否用浏览器直接打开下载页？")
-                        .setPositiveButton(「用浏览器打开」) { _, _ ->
+                        .setPositiveButton("用浏览器打开") { _, _ ->
                             try {
                                 startActivity(
                                     android.content.Intent(
