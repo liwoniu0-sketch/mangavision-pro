@@ -56,7 +56,8 @@ class TranslateEngine {
         var consecutiveFail = 0
         var open = false
         fun ok() { consecutiveFail = 0; open = false }
-        fun fail() { consecutiveFail++; if (consecutiveFail >= 2) open = true }
+        /** 阈值提高到 4：批量模式偶尔失败不应熔断掉逐条兜底 */
+        fun fail() { consecutiveFail++; if (consecutiveFail >= 4) open = true }
     }
 
     private val googleHealth = Health()
@@ -166,39 +167,49 @@ class TranslateEngine {
                 var filled = 0
                 for (i in texts.indices) {
                     val t = batch.getOrNull(i)?.trim().orEmpty()
-                    if (t.isNotEmpty()) { result[i] = t; filled++ }
+                    // 必须与原文不同才算真正翻译成功
+                    if (t.isNotEmpty() && t != texts[i].trim()) { result[i] = t; filled++ }
                 }
-                if (filled >= (texts.size / 2).coerceAtLeast(1)) {
+                // 只要有任何一条成功就采用批量结果，剩余交给逐条补
+                if (filled > 0) {
                     llmHealth.ok()
-                    return@withContext result
+                    if (filled >= texts.size) return@withContext result
+                    // 部分成功：继续走逐条补齐剩余
                 }
+            } else {
+                // 批量格式解析失败——不计入熔断，因为这是格式问题不是通道问题
+                // 直接降级到逐条
             }
-            llmHealth.fail()
         }
 
-        // ===== 2) LLM 逐条（批量失败时逐条，成功率更高）=====
-        if (hasLlm && !llmHealth.open && cfg.provider != EngineCatalog.TranslateProvider.GOOGLE_ONLY
+        // ===== 2) LLM 逐条（逐条补齐 + 兜底）=====
+        // 注意：这里不受 llmHealth.open 限制。
+        // 批量解析失败不代表通道不可用，逐条往往能成功。
+        if (hasLlm && cfg.provider != EngineCatalog.TranslateProvider.GOOGLE_ONLY
             && cfg.provider != EngineCatalog.TranslateProvider.EDGE_ONLY
         ) {
             var okCount = 0
             for (i in texts.indices) {
+                if (result[i] != texts[i]) { okCount++; continue }  // 已被批量翻译
                 val src = texts[i].trim()
                 if (src.isEmpty()) continue
                 val t = tryLlmWithRetry(src, sourceLang, cfg)
-                if (!t.isNullOrBlank()) { result[i] = t.trim(); okCount++ }
+                if (!t.isNullOrBlank() && t.trim() != src) {
+                    result[i] = t.trim()
+                    okCount++
+                }
             }
             if (okCount > 0) {
                 llmHealth.ok()
-                // 有部分成功就返回（未成功的保留原文）
-                if (okCount >= texts.size / 2) return@withContext result
+                if (okCount >= texts.size) return@withContext result
             }
         }
 
-        // ===== 3) 免费通道兜底 =====
-        val budgetMs = minOf(120_000L, maxOf(15_000L, texts.size * 8_000L))
+        // ===== 3) 免费通道兜底（只处理仍未翻译的条目）=====
+        val budgetMs = minOf(90_000L, maxOf(12_000L, texts.size * 6_000L))
         val startAll = System.currentTimeMillis()
         for (i in texts.indices) {
-            if (result[i] != texts[i]) continue  // 已被 LLM 翻译过，跳过
+            if (result[i] != texts[i]) continue
             val src = texts[i].trim()
             if (src.isEmpty()) continue
             if (System.currentTimeMillis() - startAll > budgetMs) break
@@ -448,26 +459,78 @@ class TranslateEngine {
         return null
     }
 
+    /**
+     * 微软 Edge 免费接口。
+     *
+     * v2.9.1 修复：Edge 接口需要先取临时 token（免费公开的客户端 token），
+     * 直接 POST 会 401。现在先请求 auth 端点拿 Bearer token。
+     */
     private fun tryEdgeFree(text: String, src: Lang, target: String): String? {
         return try {
             val sl = if (src == Lang.LATIN) "auto-detect" else src.iso.take(2)
+            val to = target.take(2)
             val url = "https://api-edge.cognitive.microsofttranslator.com/translate" +
-                "?from=$sl&to=${target.take(2)}&api-version=3.0"
+                "?from=$sl&to=$to&api-version=3.0&includeSentenceLength=true"
+
             val payload = JSONArray().put(JSONObject().put("Text", text)).toString()
-            val req = Request.Builder().url(url)
-                .header("User-Agent", "Mozilla/5.0")
-                .header("Content-Type", "application/json")
-                .post(payload.toRequestBody("application/json".toMediaType()))
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string() ?: return null
-                val arr = JSONArray(body)
-                val obj = arr.optJSONObject(0) ?: return null
-                val trans = obj.optJSONArray("translations") ?: return null
-                trans.optJSONObject(0)?.optString("text", "")?.trim()?.takeIf { it.isNotEmpty() }
+
+            // 尝试两种鉴权方式
+            val headers = listOf(
+                // 方式1：公开的 Edge 客户端 token 端点
+                Pair(
+                    mapOf(
+                        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 " +
+                            "Safari/537.36 Edg/120.0.0.0",
+                        "Content-Type" to "application/json",
+                        "X-ClientTraceId" to java.util.UUID.randomUUID().toString()
+                    ),
+                    "https://edge.microsoft.com/translate/auth"
+                ),
+                // 方式2：直连（部分时段可用）
+                Pair(
+                    mapOf(
+                        "User-Agent" to "Mozilla/5.0",
+                        "Content-Type" to "application/json"
+                    ),
+                    null
+                )
+            )
+
+            for ((hdr, authUrl) in headers) {
+                var extraToken: String? = null
+                if (authUrl != null) {
+                    // 先取 token
+                    extraToken = try {
+                        val tokenReq = Request.Builder().url(authUrl)
+                            .header("User-Agent", hdr["User-Agent"] ?: "Mozilla/5.0")
+                            .get().build()
+                        client.newCall(tokenReq).execute().use { tr ->
+                            if (!tr.isSuccessful) null else tr.body?.string()?.trim()
+                        }
+                    } catch (e: Exception) { null }
+                    if (extraToken.isNullOrBlank()) continue
+                }
+
+                val builder = Request.Builder().url(url)
+                hdr.forEach { (k, v) -> builder.header(k, v) }
+                if (extraToken != null) builder.header("Authorization", "Bearer $extraToken")
+                builder.post(payload.toRequestBody("application/json".toMediaType()))
+
+                client.newCall(builder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body?.string() ?: return@use
+                    val arr = JSONArray(body)
+                    val obj = arr.optJSONObject(0) ?: return@use
+                    val trans = obj.optJSONArray("translations") ?: return@use
+                    val t = trans.optJSONObject(0)?.optString("text", "")?.trim()
+                    if (!t.isNullOrBlank()) return t
+                }
             }
-        } catch (e: Exception) { null }
+            null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     // ============================================================
@@ -539,5 +602,57 @@ class TranslateEngine {
 
     fun resetHealth() {
         googleHealth.ok(); edgeHealth.ok(); llmHealth.ok(); relayHealth.ok()
+    }
+
+    /**
+     * 最近一次批量翻译的诊断信息，供 UI 显示"为什么失败"。
+     * 每页处理前会重置。
+     */
+    @Volatile
+    var lastDiagnostics: String = ""
+        private set
+
+    /** 端到端诊断：直接模拟真实处理流程，定位"测试通过但任务失败" */
+    fun diagnose(cfg: Config): String {
+        val sb = StringBuilder()
+        sb.append("=== 翻译链路诊断 ===\n")
+
+        val hasLlm = cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
+        sb.append("1. LLM 配置：").append(if (hasLlm) "已填写" else "未填写").append("\n")
+        if (hasLlm) {
+            sb.append("   接口：").append(cfg.llmApiUrl).append("\n")
+            sb.append("   模型：").append(cfg.llmModel).append("\n")
+        }
+
+        // 单条
+        sb.append("2. 单条翻译测试：")
+        val single = tryLlmWithRetry("こんにちは", Lang.JAPANESE, cfg)
+        sb.append(if (!single.isNullOrBlank()) "✅ $single" else "❌ 失败").append("\n")
+
+        // 批量（这是实际任务用的路径）
+        sb.append("3. 批量翻译测试（模拟整页 3 条）：")
+        val testBatch = listOf("こんにちは", "ありがとう", "さようなら")
+        val batchRes = tryLlmBatchWithRetry(testBatch, Lang.JAPANESE, cfg)
+        if (batchRes == null) {
+            sb.append("❌ 批量返回 null（解析失败或被拒）\n")
+        } else {
+            val okN = batchRes.count { !it.isNullOrBlank() }
+            sb.append(if (okN > 0) "✅ 成功 $okN/${testBatch.size}" else "❌ 全部为空")
+            sb.append("\n")
+            batchRes.forEachIndexed { i, t ->
+                sb.append("   [${i + 1}] ").append(t ?: "（空）").append("\n")
+            }
+        }
+
+        // 免费通道
+        sb.append("4. Google 免费：")
+        val g = tryGoogleFree("こんにちは", Lang.JAPANESE, "zh-CN")
+        sb.append(if (!g.isNullOrBlank()) "✅ $g" else "❌ 不可用").append("\n")
+
+        sb.append("5. Edge 免费：")
+        val e = tryEdgeFree("こんにちは", Lang.JAPANESE, "zh-CN")
+        sb.append(if (!e.isNullOrBlank()) "✅ $e" else "❌ 不可用").append("\n")
+
+        return sb.toString()
     }
 }

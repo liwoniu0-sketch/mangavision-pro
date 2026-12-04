@@ -175,8 +175,8 @@ class PipelineOrchestrator(
             }
             boxes = boxes.map { updatedBoxes[it.id] ?: it }
 
-            // ===== 关键保护：翻译全部失败时不擦除，直接返回原图 =====
-            // 这彻底杜绝"擦完发现没东西可画"导致整页空白
+            // ===== 关键保护：翻译全部失败时不擦除，返回原图 =====
+            // 只要有任意一块翻译成功，就继续渲染（未成功的块保留原文，不会被擦掉）
             if (realTranslatedCount == 0) {
                 val safe = original.copy(Bitmap.Config.ARGB_8888, true) ?: original
                 return@withContext PageOutcome(
@@ -184,7 +184,7 @@ class PipelineOrchestrator(
                     output = safe,
                     boxes = boxes,
                     lang = lang,
-                    error = "翻译未成功，已保留原图（请检查网络或配置翻译引擎）",
+                    error = "翻译未成功（0/${blocks.size} 块）。请到设置页点『端到端链路诊断』查看具体原因",
                     stats = PageOutcome.Stats(
                         detected = boxes.size,
                         blocks = blocks.size,

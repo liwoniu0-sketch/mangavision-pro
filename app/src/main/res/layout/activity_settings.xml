@@ -164,6 +164,23 @@
                     android:textColor="@color/text_hint"
                     android:layout_marginTop="4dp" />
 
+                <!-- 端到端诊断（定位"测试通过但任务失败"） -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDiagnose"
+                    style="@style/Btn.Neutral"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/btn_diagnose" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/diagnose_desc"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_hint"
+                    android:layout_marginTop="4dp" />
+
                 <!-- 自建中转 -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/layoutRelay"
