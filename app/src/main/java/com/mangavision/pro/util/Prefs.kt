@@ -163,6 +163,7 @@ class Prefs(context: Context) {
             autoRetryRounds = sp.getInt("adv_auto_retry_rounds", d.autoRetryRounds),
             maxShortSide = sp.getInt("adv_max_short_side", d.maxShortSide),
             minRenderTextSize = sp.getInt("adv_min_render_text_size", d.minRenderTextSize),
+            bgExpandWithText = sp.getBoolean("adv_bg_expand", d.bgExpandWithText),
             minFontSize = sp.getFloat("adv_min_font", d.minFontSize),
             maxFontSize = sp.getFloat("adv_max_font", d.maxFontSize),
             textPadding = sp.getFloat("adv_padding", d.textPadding),
@@ -196,6 +197,7 @@ class Prefs(context: Context) {
             .putInt("adv_auto_retry_rounds", s.autoRetryRounds)
             .putInt("adv_max_short_side", s.maxShortSide)
             .putInt("adv_min_render_text_size", s.minRenderTextSize)
+            .putBoolean("adv_bg_expand", s.bgExpandWithText)
             .putFloat("adv_min_font", s.minFontSize)
             .putFloat("adv_max_font", s.maxFontSize)
             .putFloat("adv_padding", s.textPadding)

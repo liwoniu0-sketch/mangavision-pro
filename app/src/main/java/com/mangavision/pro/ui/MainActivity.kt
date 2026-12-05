@@ -273,7 +273,35 @@ class MainActivity : AppCompatActivity() {
             .setTitle("发现新版本 v${info.versionName} $sizeText")
             .setMessage(notes)
             .setPositiveButton("立即更新") { _, _ -> startDownload(info) }
+            .setNeutralButton("手动下载地址") { _, _ -> showManualUrls() }
             .setNegativeButton("稍后", null)
+            .show()
+    }
+
+    /** 手动下载地址（应用内下载不顺时的兜底） */
+    private fun showManualUrls() {
+        val urls = UpdateChecker.manualDownloadUrls()
+        val text = buildString {
+            append("复制地址到浏览器打开即可下载最新版：\n\n")
+            urls.forEachIndexed { i, u -> append((i + 1).toString() + ". " + u + "\n\n") }
+        }
+        AlertDialog.Builder(this)
+            .setTitle("手动下载地址")
+            .setMessage(text)
+            .setNeutralButton("复制第一条") { _, _ ->
+                try {
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("MangaVisionPro 下载地址", urls.first()))
+                    showToast("地址已复制")
+                } catch (_: Exception) {}
+            }
+            .setPositiveButton("浏览器打开") { _, _ ->
+                try {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(urls.first())))
+                } catch (_: Exception) { showToast("没有可用浏览器，请复制地址手动打开") }
+            }
+            .setNegativeButton("关闭", null)
             .show()
     }
 

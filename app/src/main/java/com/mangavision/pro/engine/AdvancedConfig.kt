@@ -56,6 +56,8 @@ data class AdvancedConfig(
     val maxShortSide: Int = 2560,
     /** 译文最小渲染字号(px)，0=关闭。强制译文不小于此字号，即使超出原文字框。小字糊图填28~40 */
     val minRenderTextSize: Int = 0,
+    /** 底色框随放大文字一起扩展（避免放大的字溢出框外却没底色）。仅当 minRenderTextSize>0 时生效 */
+    val bgExpandWithText: Boolean = false,
 
     // ===== 渲染参数 =====
     /** 译文最小字号 */

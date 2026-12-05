@@ -38,6 +38,8 @@ class Typesetter {
         val maxTextSize: Float = 96f,
         /** 译文最小渲染字号(px)，0=关闭。强制不小于此字号，即使溢出原文字框 */
         val minRenderSize: Float = 0f,
+        /** 底色框是否随放大的文字一起扩展 */
+        val bgExpand: Boolean = false,
         val cornerRadius: Float = 8f,
         val padding: Float = 4f,
         val bold: Boolean = true,
@@ -59,6 +61,16 @@ class Typesetter {
     ): Boolean {
         if (text.isBlank() || rect.width() < 4f || rect.height() < 4f) return false
 
+        // 可选：底色框随放大的文字一起扩展，让溢出到框外的字仍有底色衬托
+        val renderRect = if (style.bgExpand && style.minRenderSize > 0f) {
+            val padX = max(rect.width() * 0.3f, style.minRenderSize * 2f)
+            val padY = max(rect.height() * 0.3f, style.minRenderSize)
+            RectF(
+                rect.left - padX, rect.top - padY,
+                rect.right + padX, rect.bottom + padY * 2f
+            )
+        } else rect
+
         // 1) 背景（可取色覆盖，这里用纯色；实际取色在 eraser 中做）
         if (style.drawBackground) {
             val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -66,8 +78,8 @@ class Typesetter {
                 alpha = style.bgAlpha
                 this.style = Paint.Style.FILL
             }
-            val r = min(style.cornerRadius, min(rect.width(), rect.height()) / 4f)
-            canvas.drawRoundRect(rect, r, r, bg)
+            val r = min(style.cornerRadius, min(renderRect.width(), renderRect.height()) / 4f)
+            canvas.drawRoundRect(renderRect, r, r, bg)
         }
 
         // 2) 文字
@@ -79,10 +91,10 @@ class Typesetter {
         }
 
         val inner = RectF(
-            rect.left + style.padding,
-            rect.top + style.padding,
-            rect.right - style.padding,
-            rect.bottom - style.padding
+            renderRect.left + style.padding,
+            renderRect.top + style.padding,
+            renderRect.right - style.padding,
+            renderRect.bottom - style.padding
         )
         if (inner.width() <= 2f || inner.height() <= 2f) return false
 
@@ -138,16 +150,20 @@ class Typesetter {
         val y = area.top + max(0f, (usableH - layout.height) / 2f)
         canvas.save()
         // 强制模式：裁切区向外扩展，容纳溢出文字；否则维持原框
-        if (forceSize) {
+        if (forceSize && !style.bgExpand) {
+            // 背景未扩展时，绘制端自己扩大裁切区容纳溢出文字
             val padX = max(area.width() * 0.3f, bestSize * 2f)
-            val padY = max(area.height() * 0.3f, bestSize)
+            val zoomPadY = max(area.height() * 0.3f, bestSize)
             canvas.clipRect(
-                area.left - padX, area.top - padY,
-                area.right + padX, area.bottom + padY * 2f
+                area.left - padX, area.top - zoomPadY,
+                area.right + padX, area.bottom + zoomPadY * 2f
             )
-            // 背景已按原框绘制；文字水平居中于扩展后的区域
             val drawX = area.left - padX + (area.width() + padX * 2f - layout.width) / 2f
             canvas.translate(drawX, y)
+        } else if (forceSize && style.bgExpand) {
+            // 背景已随 renderRect 扩展，裁切区取当前 area 即可，避免叠加偏移
+            canvas.clipRect(area)
+            canvas.translate(area.left, y)
         } else {
             canvas.clipRect(area)
             canvas.translate(area.left, y)
@@ -211,7 +227,7 @@ class Typesetter {
         val scale = if (!forceSize && totalW > availW) availW / totalW else 1f
 
         canvas.save()
-        if (forceSize) {
+        if (forceSize && !style.bgExpand) {
             val padX = max(area.width() * 0.3f, size * 2f)
             val padY = max(area.height() * 0.3f, size)
             canvas.clipRect(

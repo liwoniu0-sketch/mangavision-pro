@@ -93,6 +93,7 @@ class SingleRetryRunner(private val context: Context) {
                         minTextSize = adv.minFontSize,
                         maxTextSize = adv.maxFontSize,
                         minRenderSize = adv.minRenderTextSize.toFloat(),
+                        bgExpand = adv.bgExpandWithText,
                         padding = adv.textPadding
                     ),
                     ocrProvider = prefs.ocrProvider,
