@@ -83,14 +83,18 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // 注册全局崩溃捕获（任何闪退都会留日志）
+
+        com.mangavision.pro.util.CrashHandler.install(this)
+
         // 关键修复：让系统知道我们要自己处理 insets，避免内容被状态栏覆盖
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        prefs = Prefs(this)
-
-        applyWindowInsets()
+        prefs = Prefs(this)applyWindowInsets()
+applyWindowInsets()reportLastCrashIfAny()
+applyWindowInsets()applyWindowInsets()
 
         adapter = TaskAdapter { index -> retrySingle(index) }
         binding.recyclerTasks.layoutManager = LinearLayoutManager(this)
@@ -116,7 +120,9 @@ class MainActivity : AppCompatActivity() {
      * CardView 作为 FrameLayout 子类，其 padding 不参与子 View 的布局分发，
      * 导致按钮仍被状态栏覆盖。现在顶栏和底栏都是普通 LinearLayout，padding 会正确生效。
      */
-    private fun applyWindowInsets() {
+    private funapplyWindowInsets()
+applyWindowInsets()reportLastCrashIfAny()
+applyWindowInsets()applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.headerBar) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
