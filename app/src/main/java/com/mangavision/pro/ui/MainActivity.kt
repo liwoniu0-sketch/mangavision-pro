@@ -1,6 +1,5 @@
 package com.mangavision.pro.ui
 
-import android.content.BroadcastReceiver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -23,8 +22,10 @@ import com.mangavision.pro.batch.ImageScanner
 import com.mangavision.pro.databinding.ActivityMainBinding
 import com.mangavision.pro.service.BatchService
 import com.mangavision.pro.service.PendingScanHolder
+import com.mangavision.pro.update.ApkDownloader
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +46,7 @@ class MainActivity : AppCompatActivity() {
     /** UI 观察者，onResume 注册 / onPause 注销 */
     private var uiListener: ((Unit) -> Unit)? = null
 
-    private var downloadReceiver: BroadcastReceiver? = null
+    private var downloadJob: Job? = null
     private var pendingVersion: String = ""
 
     // ---------- 选择器 ----------
@@ -229,34 +230,74 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 应用内流式下载更新。
+     *
+     * ⚠️ v4.1.0 关键修复：
+     * 旧版用 DownloadManager，在 HyperOS/MIUI 上经常启动失败，
+     * 失败后 fallback 到 `Intent.ACTION_VIEW` 打开浏览器 → 用户看到
+     * GitHub Releases 页面的**所有历史版本**，点几下就弹出好几个下载框。
+     *
+     * 现在改为：**纯应用内 OkHttp 流式下载 + 多源自动兜底 + 进度显示**，
+     * 任何情况下都绝不再跳浏览器。
+     */
     private fun startDownload(info: UpdateChecker.ReleaseInfo) {
         pendingVersion = info.versionName
-        val id = UpdateChecker.download(this, info)
-        if (id == null) {
-            // DownloadManager 失败则退回浏览器
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(info.apkUrl)))
-            } catch (_: Exception) {
-                showToast("下载失败，请手动访问 Release 页面")
-            }
-            return
-        }
-        registerDownloadReceiver()
-        showToast("已开始下载，完成时会提示安装")
-    }
+        val fileName = "MangaVisionPro-${info.versionName}.apk"
 
-    private fun registerDownloadReceiver() {
-        if (downloadReceiver != null) return
-        downloadReceiver = UpdateChecker.registerDownloadReceiver(this) { fileName ->
-            runOnUiThread {
-                AlertDialog.Builder(this)
-                    .setTitle("下载完成")
-                    .setMessage("新版本已下载，是否立即安装？")
-                    .setPositiveButton("安装") { _, _ ->
-                        UpdateChecker.installApk(this, fileName)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("正在下载 v${info.versionName}")
+            .setMessage("准备中…")
+            .setCancelable(false)
+            .setNegativeButton("取消") { _, _ -> downloadJob?.cancel() }
+            .create()
+        dialog.show()
+
+        downloadJob = lifecycleScope.launch {
+            val r = ApkDownloader.download(
+                context = this@MainActivity,
+                version = info.versionName,
+                fileName = fileName,
+                onProgress = { done, total, source ->
+                    runOnUiThread {
+                        val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                        dialog.setMessage("$source\n$pct%  ${done / 1024 / 1024}MB / ${total / 1024 / 1024}MB")
                     }
-                    .setNegativeButton("稍后", null)
-                    .show()
+                }
+            )
+            dialog.dismiss()
+
+            when (r) {
+                is ApkDownloader.Result.Success -> {
+                    // 校验签名后拉起安装，全程不离开应用
+                    if (!ApkDownloader.isLikelyValidApk(r.file)) {
+                        showToast("安装包校验失败，请重试")
+                        return@launch
+                    }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("下载完成")
+                        .setMessage("来源：${r.sourceName}\n是否立即安装？")
+                        .setPositiveButton("安装") { _, _ ->
+                            ApkDownloader.install(this@MainActivity, r.file)
+                        }
+                        .setNegativeButton("稍后", null)
+                        .show()
+                }
+                is ApkDownloader.Result.Failure -> {
+                    // 绝不跳浏览器：只在应用内提示
+                    showToast("下载失败：${r.message}")
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("下载失败")
+                        .setMessage(
+                            "${r.message}\n\n已尝试 ${r.triedSources.size} 个下载源：\n" +
+                                r.triedSources.joinToString("\n") { "· $it" }
+                        )
+                        .setPositiveButton("重试") { _, _ ->
+                            startDownload(info)
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
             }
         }
     }
@@ -470,10 +511,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        downloadReceiver?.let {
-            try { unregisterReceiver(it) } catch (_: Exception) {}
-        }
-        downloadReceiver = null
     }
 
     private fun persistPermission(uri: Uri) {
