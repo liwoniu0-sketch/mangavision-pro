@@ -1,5 +1,8 @@
 package com.mangavision.pro.engine
 
+import org.json.JSONArray
+import org.json.JSONObject
+
 /**
  * 大模型提供商预设库。
  *
