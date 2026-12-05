@@ -36,6 +36,8 @@ class Typesetter {
         val drawBackground: Boolean = true,
         val minTextSize: Float = 10f,
         val maxTextSize: Float = 96f,
+        /** 译文最小渲染字号(px)，0=关闭。强制不小于此字号，即使溢出原文字框 */
+        val minRenderSize: Float = 0f,
         val cornerRadius: Float = 8f,
         val padding: Float = 4f,
         val bold: Boolean = true,
@@ -105,17 +107,21 @@ class Typesetter {
         paint: TextPaint,
         style: Style
     ) {
-        var lo = style.minTextSize
-        var hi = min(style.maxTextSize, area.height())
+        // 强制最小字号模式：字号下限抬到 minRenderSize，允许溢出原文字框
+        val forceSize = style.minRenderSize > 0f
+        var lo = if (forceSize) max(style.minTextSize, style.minRenderSize) else style.minTextSize
+        var hi = if (forceSize) max(style.maxTextSize, lo) else min(style.maxTextSize, area.height())
         var best: StaticLayout? = null
         var bestSize = lo
 
-        // 二分：找最大可容纳字号（必须能真正 break，故用 for 而非 repeat）
+        // 可用高度：强制模式下放宽到能容纳下限字号，避免二分一直压到很小
+        val usableH = if (forceSize) max(area.height(), lo * 2.2f) else area.height()
+
         for (i in 0 until 12) {
             if (hi - lo < 0.5f) break
             val mid = (lo + hi) / 2f
             val layout = buildLayout(text, mid, area.width().toInt(), paint)
-            if (layout.height <= area.height()) {
+            if (layout.height <= usableH) {
                 best = layout
                 bestSize = mid
                 lo = mid
@@ -129,10 +135,23 @@ class Typesetter {
         }
         paint.textSize = bestSize
 
-        val y = area.top + max(0f, (area.height() - layout.height) / 2f)
+        val y = area.top + max(0f, (usableH - layout.height) / 2f)
         canvas.save()
-        canvas.clipRect(area)
-        canvas.translate(area.left, y)
+        // 强制模式：裁切区向外扩展，容纳溢出文字；否则维持原框
+        if (forceSize) {
+            val padX = max(area.width() * 0.3f, bestSize * 2f)
+            val padY = max(area.height() * 0.3f, bestSize)
+            canvas.clipRect(
+                area.left - padX, area.top - padY,
+                area.right + padX, area.bottom + padY * 2f
+            )
+            // 背景已按原框绘制；文字水平居中于扩展后的区域
+            val drawX = area.left - padX + (area.width() + padX * 2f - layout.width) / 2f
+            canvas.translate(drawX, y)
+        } else {
+            canvas.clipRect(area)
+            canvas.translate(area.left, y)
+        }
         layout.draw(canvas)
         canvas.restore()
     }
@@ -163,15 +182,18 @@ class Typesetter {
         paint: TextPaint,
         style: Style
     ) {
-        // 找能容纳全文的最大字号
-        var size = min(style.maxTextSize, area.height())
-        val minSize = style.minTextSize
+        // 强制最小字号模式：下限抬到 minRenderSize，允许溢出原文字框
+        val forceSize = style.minRenderSize > 0f
+        val minSize = if (forceSize) max(style.minTextSize, style.minRenderSize) else style.minTextSize
+        // 强制模式下可用高度放宽，避免字号被小框压住
+        val usableH = if (forceSize) max(area.height(), minSize * 2.2f) else area.height()
+        var size = if (forceSize) max(style.maxTextSize, minSize) else min(style.maxTextSize, area.height())
         var charsPerCol = 1
         var cols = 0
 
         while (size > minSize) {
             paint.textSize = size
-            charsPerCol = max(1, (area.height() / size).toInt())
+            charsPerCol = max(1, (usableH / size).toInt())
             cols = (text.length + charsPerCol - 1) / charsPerCol
             val neededWidth = cols * size * 1.05f
             if (neededWidth <= area.width()) break
@@ -180,16 +202,25 @@ class Typesetter {
 
         paint.textSize = size
         val colWidth = size * 1.05f
-        charsPerCol = max(1, (area.height() / size).toInt())
+        charsPerCol = max(1, (usableH / size).toInt())
         cols = (text.length + charsPerCol - 1) / charsPerCol
 
-        // 若列数超宽，压缩列宽（允许轻微重叠，优于直接截断）
+        // 强制模式下不再压缩列宽到原框内；否则维持原逻辑
         val availW = area.width()
         val totalW = cols * colWidth
-        val scale = if (totalW > availW) availW / totalW else 1f
+        val scale = if (!forceSize && totalW > availW) availW / totalW else 1f
 
         canvas.save()
-        canvas.clipRect(area)
+        if (forceSize) {
+            val padX = max(area.width() * 0.3f, size * 2f)
+            val padY = max(area.height() * 0.3f, size)
+            canvas.clipRect(
+                area.left - padX, area.top - padY,
+                area.right + padX, area.bottom + padY * 2f
+            )
+        } else {
+            canvas.clipRect(area)
+        }
 
         var charIndex = 0
         for (c in 0 until cols) {
