@@ -162,23 +162,51 @@ class SettingsActivity : AppCompatActivity() {
     // ============================================================
 
     private fun pickProvider() {
-        val items = LlmProviders.all
-        val labels = items.map { "${it.name}\n${it.note}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.settings_provider)
-            .setItems(labels) { _, which ->
-                selectedProvider = items[which]
-                b.btnLlmProvider.text = selectedProvider.name
-                b.textProviderNote.text = selectedProvider.note
-                // 自动填充接口地址与默认模型
-                if (selectedProvider.endpoint.isNotBlank()) {
-                    b.editApiUrl.setText(selectedProvider.endpoint)
-                }
-                b.editModel.setText(selectedProvider.defaultModel)
-                prefs.providerId = selectedProvider.id
+        val items = LlmProviders.all.map {
+            PickerSheet.Item(it.id, it.name, it.note, icon = iconForProvider(it.id))
+        }
+        PickerSheet.show(
+            context = this,
+            title = "选择大模型服务商",
+            subtitle = "共 ${items.size} 家，选好后自动填接口地址",
+            items = items,
+            selectedId = selectedProvider.id
+        ) { picked ->
+            selectedProvider = LlmProviders.byId(picked.id)
+            b.btnLlmProvider.text = selectedProvider.name
+            b.textProviderNote.text = selectedProvider.note
+            if (selectedProvider.endpoint.isNotBlank()) {
+                b.editApiUrl.setText(selectedProvider.endpoint)
             }
-            .setNegativeButton("取消", null)
-            .show()
+            b.editModel.setText(selectedProvider.defaultModel)
+            prefs.providerId = selectedProvider.id
+        }
+    }
+
+    /** 给每个服务商一个辨识度高的图标 */
+    private fun iconForProvider(id: String): String = when (id) {
+        "deepseek" -> "🐋"
+        "siliconflow" -> "🌊"
+        "qwen" -> "☁️"
+        "moonshot" -> "🌙"
+        "zhipu" -> "🧠"
+        "doubao" -> "🫘"
+        "baichuan" -> "🏔️"
+        "minimax" -> "🎯"
+        "openai" -> "🤖"
+        "anthropic" -> "🎭"
+        "gemini" -> "✨"
+        "xai" -> "🚀"
+        "mistral" -> "🌬️"
+        "groq" -> "⚡"
+        "openrouter" -> "🔀"
+        "together" -> "🤝"
+        "fireworks" -> "🎆"
+        "deepinfra" -> "🏗️"
+        "perplexity" -> "🔎"
+        "ollama" -> "🦙"
+        "lmstudio" -> "💻"
+        else -> "🔧"
     }
 
     private fun pickModel() {
@@ -187,41 +215,70 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "该服务商无预设模型，请手动填写", Toast.LENGTH_SHORT).show()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.llm_model)
-            .setItems(models.toTypedArray()) { _, which ->
-                b.editModel.setText(models[which])
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        PickerSheet.show(
+            context = this,
+            title = "选择模型",
+            subtitle = selectedProvider.name,
+            items = models.map { PickerSheet.Item(it, it, "", icon = "🧩") },
+            selectedId = b.editModel.text?.toString()?.trim()
+        ) { picked ->
+            b.editModel.setText(picked.id)
+        }
     }
 
     private fun pickTranslate() {
         val items = EngineCatalog.TranslateProvider.entries
-        val labels = items.map { "${it.display}\n${it.desc}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.label_translate_provider)
-            .setItems(labels) { _, which ->
-                selectedTranslate = items[which]
-                updateTranslateLabel(selectedTranslate)
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        PickerSheet.show(
+            context = this,
+            title = "选择翻译方式",
+            subtitle = "不同方式的译文质量与速度差异很大",
+            items = items.map {
+                PickerSheet.Item(it.id, it.display, it.desc, icon = iconForTranslate(it))
+            },
+            selectedId = selectedTranslate.id
+        ) { picked ->
+            val p = items.first { it.id == picked.id }
+            updateTranslateLabel(p)
+        }
+    }
+
+    private fun iconForTranslate(p: EngineCatalog.TranslateProvider): String = when (p) {
+        EngineCatalog.TranslateProvider.AUTO -> "🔄"
+        EngineCatalog.TranslateProvider.LLM_ONLY -> "🤖"
+        EngineCatalog.TranslateProvider.GOOGLE_ONLY -> "🌐"
+        EngineCatalog.TranslateProvider.EDGE_ONLY -> "🪟"
+        EngineCatalog.TranslateProvider.OFFLINE -> "📴"
     }
 
     private fun pickOcr() {
         val items = EngineCatalog.OcrProvider.entries
-        val labels = items.map {
-            "${it.display}${if (it.offline) "  [离线]" else "  [在线]"}\n${it.desc}"
-        }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(R.string.settings_ocr)
-            .setItems(labels) { _, which ->
-                selectedOcr = items[which]
-                updateOcrLabel(selectedOcr)
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        PickerSheet.show(
+            context = this,
+            title = "选择文字识别引擎",
+            subtitle = "离线引擎不耗流量，在线引擎识图更准",
+            items = items.map {
+                PickerSheet.Item(
+                    it.id,
+                    it.display + if (it.offline) "  · 离线" else "  · 在线",
+                    it.desc,
+                    icon = iconForOcr(it)
+                )
+            },
+            selectedId = selectedOcr.id
+        ) { picked ->
+            val p = items.first { it.id == picked.id }
+            updateOcrLabel(p)
+        }
+    }
+
+    private fun iconForOcr(p: EngineCatalog.OcrProvider): String = when (p) {
+        EngineCatalog.OcrProvider.AUTO -> "🎯"
+        EngineCatalog.OcrProvider.MLKIT_CHINESE -> "🀄"
+        EngineCatalog.OcrProvider.MLKIT_JAPANESE -> "🗾"
+        EngineCatalog.OcrProvider.MLKIT_KOREAN -> "🇰🇷"
+        EngineCatalog.OcrProvider.MLKIT_LATIN -> "🔤"
+        EngineCatalog.OcrProvider.OCRSPACE -> "☁️"
+        EngineCatalog.OcrProvider.HYBRID -> "🧬"
     }
 
     private fun updateTranslateLabel(p: EngineCatalog.TranslateProvider) {

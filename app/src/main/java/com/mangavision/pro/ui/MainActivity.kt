@@ -445,7 +445,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateOutputLabel() {
         binding.textOutputDir.text =
             if (outputUri == null) getString(com.mangavision.pro.R.string.output_unset)
-            else outputName
+            else "「$outputName」"
     }
 
     private fun isBusy() = BatchState.phase == BatchState.Phase.RUNNING ||
