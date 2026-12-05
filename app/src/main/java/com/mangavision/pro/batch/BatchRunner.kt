@@ -301,6 +301,8 @@ class BatchRunner(
         }
 
         val total = scan.items.size
+        // 输出清晰度：整批只读一次配置
+        val maxShortSide = com.mangavision.pro.util.Prefs(context).advanced().maxShortSide
         BatchState.setPhase(BatchState.Phase.RUNNING, "开始处理 $total 张图片")
 
         for (index in 0 until total) {
@@ -327,7 +329,7 @@ class BatchRunner(
 
             try {
                 // ===== 1. 加载 =====
-                val bmp = BitmapLoader.loadSampled(context, item.uri)
+                val bmp = BitmapLoader.loadSampled(context, item.uri, maxShortSide)
                 if (bmp == null) {
                     BatchState.updateItem(index) {
                         it.copy(state = BatchState.ItemStatus.State.SKIPPED, message = "加载失败")
@@ -467,7 +469,7 @@ class BatchRunner(
         } else {
             // 零点击自动重试：按配置轮数对可恢复失败项自动重跑
             val rounds = com.mangavision.pro.util.Prefs(context).advanced().autoRetryRounds
-            if (rounds > 0) autoRetryFailed(outRoot, rounds)
+            if (rounds > 0) autoRetryFailed(outRoot, rounds, maxShortSide)
             BatchState.setPhase(
                 BatchState.Phase.DONE,
                 "完成：成功 ${BatchState.totalSuccess}，失败 ${BatchState.totalFailed}，跳过 ${BatchState.totalSkipped}"
@@ -479,7 +481,7 @@ class BatchRunner(
      * 批次结束后自动重试可恢复的失败项（零点击）。
      * 复用当前 orchestrator/options/outRoot，逐轮进行；成功则修正计数并写盘。
      */
-    private suspend fun autoRetryFailed(outRoot: DocumentFile, rounds: Int) {
+    private suspend fun autoRetryFailed(outRoot: DocumentFile, rounds: Int, maxShortSide: Int) {
         for (round in 1..rounds) {
             if (BatchState.isCancelled()) return
             val failedIdx = BatchState.items.mapIndexedNotNull { i, it ->
@@ -497,7 +499,7 @@ class BatchRunner(
                     it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.RUNNING, message = "自动重试中…${round}")
                 }
                 try {
-                    val bmp = com.mangavision.pro.util.BitmapLoader.loadSampled(context, item.uri)
+                    val bmp = com.mangavision.pro.util.BitmapLoader.loadSampled(context, item.uri, maxShortSide)
                     if (bmp == null) {
                         BatchState.updateItem(index) { it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED, message = "加载失败") }
                         continue

@@ -104,6 +104,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editChunkRetries.setText(a.chunkRetries.toString())
         b.editSingleRetries.setText(a.singleRetries.toString())
         b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
+        b.editOutputClarity.setText(a.maxShortSide.toString())
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -531,6 +532,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editChunkRetries.setText(a.chunkRetries.toString())
         b.editSingleRetries.setText(a.singleRetries.toString())
         b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
+        b.editOutputClarity.setText(a.maxShortSide.toString())
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -564,6 +566,7 @@ class SettingsActivity : AppCompatActivity() {
             chunkRetries = intOf(b.editChunkRetries, d.chunkRetries),
             singleRetries = intOf(b.editSingleRetries, d.singleRetries),
             autoRetryRounds = intOf(b.editAutoRetryRounds, d.autoRetryRounds),
+            maxShortSide = intOf(b.editOutputClarity, d.maxShortSide),
             concurrency = intOf(b.editConcurrency, d.concurrency),
             chunkSize = intOf(b.editChunkSize, d.chunkSize),
             connectTimeoutSec = intOf(b.editConnectTimeout, d.connectTimeoutSec),

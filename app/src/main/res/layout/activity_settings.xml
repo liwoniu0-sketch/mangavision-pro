@@ -540,6 +540,21 @@
                         android:textSize="12sp" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Til.Boxed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="@string/adv_output_clarity">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editOutputClarity"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number"
+                        android:textSize="12sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
                 <TextView
                     style="@style/Text.Caption"
                     android:layout_width="wrap_content"
