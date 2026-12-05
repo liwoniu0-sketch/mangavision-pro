@@ -46,11 +46,28 @@ object UpdateChecker {
         val sizeBytes: Long
     )
 
+    /** 检查结果的三种明确状态：有更新 / 已是最新 / 检查失败（含原因） */
+    sealed class CheckOutcome {
+        data class NewVersion(val info: ReleaseInfo) : CheckOutcome()
+        object UpToDate : CheckOutcome()
+        data class Failed(val reason: String) : CheckOutcome()
+    }
+
     /**
-     * 检查是否有新版本。
-     * @return 有更新返回 ReleaseInfo；已是最新或检查失败返回 null
+     * 手动下载地址（明文，固定指向最新版 latest.apk）。
+     * 即使自动检查/下载全部失败，用户也能凭这些地址自行下载。
      */
-    suspend fun check(currentVersionName: String): ReleaseInfo? =
+    fun manualDownloadUrls(): List<String> = listOf(
+        "https://raw.githubusercontent.com/liwoniu0-sketch/mangavision-pro/main/apk/latest.apk",
+        "https://cdn.jsdelivr.net/gh/liwoniu0-sketch/mangavision-pro@main/apk/latest.apk",
+        "https://github.com/liwoniu0-sketch/mangavision-pro/releases/latest"
+    )
+
+    /**
+     * 检查是否有新版本，明确区分"已是最新"和"检查失败"。
+     * 旧版把任何失败都当 null，调用方误报"已是最新"，让用户以为没更新——v4.6.0 修复。
+     */
+    suspend fun checkDetailed(currentVersionName: String): CheckOutcome =
         withContext(Dispatchers.IO) {
             try {
                 val req = Request.Builder()
@@ -61,17 +78,17 @@ object UpdateChecker {
                     .build()
 
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext null
-                    val body = resp.body?.string() ?: return@withContext null
+                    if (!resp.isSuccessful) return@withContext CheckOutcome.Failed("更新服务器返回 ${resp.code}")
+                    val body = resp.body?.string() ?: return@withContext CheckOutcome.Failed("更新服务器无响应内容")
 
                     val json = JSONObject(body)
                     val tag = json.optString("tag_name", "").removePrefix("v")
-                    if (tag.isBlank()) return@withContext null
+                    if (tag.isBlank()) return@withContext CheckOutcome.Failed("版本信息缺失")
 
                     // 版本比较：逐段数字比
-                    if (!isNewer(tag, currentVersionName)) return@withContext null
+                    if (!isNewer(tag, currentVersionName)) return@withContext CheckOutcome.UpToDate
 
-                    val assets = json.optJSONArray("assets") ?: return@withContext null
+                    val assets = json.optJSONArray("assets") ?: return@withContext CheckOutcome.Failed("未找到发布资源")
                     var apkUrl = ""
                     var size = 0L
                     for (i in 0 until assets.length()) {
@@ -83,18 +100,27 @@ object UpdateChecker {
                             break
                         }
                     }
-                    if (apkUrl.isBlank()) return@withContext null
+                    if (apkUrl.isBlank()) return@withContext CheckOutcome.Failed("该版本未附带 APK")
 
-                    ReleaseInfo(
-                        versionName = tag,
-                        notes = json.optString("body", "").take(1200),
-                        apkUrl = apkUrl,
-                        sizeBytes = size
+                    CheckOutcome.NewVersion(
+                        ReleaseInfo(
+                            versionName = tag,
+                            notes = json.optString("body", "").take(1200),
+                            apkUrl = apkUrl,
+                            sizeBytes = size
+                        )
                     )
                 }
             } catch (e: Exception) {
-                null
+                CheckOutcome.Failed(e.message ?: "网络异常")
             }
+        }
+
+    /** 兼容旧调用：只要新版本信息，其它情况返回 null */
+    suspend fun check(currentVersionName: String): ReleaseInfo? =
+        when (val r = checkDetailed(currentVersionName)) {
+            is CheckOutcome.NewVersion -> r.info
+            else -> null
         }
 
     /** 语义化版本比较：a 是否比 b 新 */

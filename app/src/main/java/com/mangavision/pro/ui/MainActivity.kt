@@ -218,10 +218,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkUpdateOnLaunch() {
         lifecycleScope.launch {
-            val info = UpdateChecker.check(BuildConfig.VERSION_NAME) ?: return@launch
-            binding.btnUpdate.visibility = View.VISIBLE
-            binding.btnUpdate.text = "发现 v${info.versionName}"
-            showUpdateDialog(info, silent = true)
+            when (val r = UpdateChecker.checkDetailed(BuildConfig.VERSION_NAME)) {
+                is UpdateChecker.CheckOutcome.NewVersion -> {
+                    binding.btnUpdate.visibility = View.VISIBLE
+                    binding.btnUpdate.text = "发现 v${r.info.versionName}"
+                    showUpdateDialog(r.info, silent = true)
+                }
+                else -> { /* 启动时静默：失败/最新都不打扰用户 */ }
+            }
         }
     }
 
@@ -229,14 +233,23 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             binding.btnUpdate.visibility = View.VISIBLE
             binding.btnUpdate.text = "检查中…"
-            val info = UpdateChecker.check(BuildConfig.VERSION_NAME)
-            if (info == null) {
-                binding.btnUpdate.text = "已是最新"
-                binding.btnUpdate.visibility = View.GONE
-                showToast("已是最新版本 v${BuildConfig.VERSION_NAME}")
-            } else {
-                binding.btnUpdate.text = "发现 v${info.versionName}"
-                showUpdateDialog(info, silent = false)
+            when (val r = UpdateChecker.checkDetailed(BuildConfig.VERSION_NAME)) {
+                is UpdateChecker.CheckOutcome.NewVersion -> {
+                    binding.btnUpdate.text = "发现 v${r.info.versionName}"
+                    showUpdateDialog(r.info, silent = false)
+                }
+                is UpdateChecker.CheckOutcome.UpToDate -> {
+                    binding.btnUpdate.visibility = View.GONE
+                    showToast("已是最新版本 v${BuildConfig.VERSION_NAME}")
+                }
+                is UpdateChecker.CheckOutcome.Failed -> {
+                    binding.btnUpdate.visibility = View.GONE
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("检查更新失败")
+                        .setMessage("${r.reason}\n\n不影响使用。可到「设置」页底部「关于与更新」查看手动下载地址，用浏览器下载。")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
             }
         }
     }

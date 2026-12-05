@@ -13,6 +13,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import java.util.concurrent.atomic.AtomicBoolean
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 批量任务状态。
@@ -49,6 +52,14 @@ object BatchState {
         private set
 
     @Volatile var outputRootName: String = ""
+        private set
+
+    /**
+     * 本批次的输出子目录名。
+     * 选文件夹时 = "yyyyMMdd_HHmmss_原文件夹名"，所有图片平铺进这同一个子目录；
+     * 多选图片时为空 = 直接平铺在导出根目录。
+     */
+    @Volatile var batchSubDir: String = ""
         private set
 
     @Volatile var totalSuccess: Int = 0
@@ -139,6 +150,12 @@ object BatchState {
         totalSkipped = 0
         outputRootUri = outRootUri
         outputRootName = outRootName
+        // 选文件夹 → 建"时间_文件夹名"单一子目录；多选 → 空，平铺根目录
+        batchSubDir = if (scan.isFolder) {
+            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val safe = scan.rootName.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(50).ifBlank { "漫画" }
+            "${ts}_$safe"
+        } else ""
         batchId = System.currentTimeMillis()  // 用于 UI 判断是不是新一批
         phase = Phase.RUNNING
         message = "准备中…"
@@ -155,6 +172,7 @@ object BatchState {
         totalFailed = 0
         totalSkipped = 0
         message = ""
+        batchSubDir = ""
         phase = Phase.IDLE
     }
 
@@ -316,7 +334,8 @@ class BatchRunner(
                     if (outcome.output != null) {
                         // 有输出（原图兜底）→ 仍然写入磁盘，用户至少拿到未损坏的图
                         val outUri0 = ImageScanner.createOutputFile(
-                            context, outRoot, item.relativePath
+                            context, outRoot, item.relativePath,
+                            subDir = BatchState.batchSubDir
                         )
                         if (outUri0 != null) {
                             try {
@@ -343,7 +362,8 @@ class BatchRunner(
 
                 // ===== 3. 立即写盘（保持相对目录结构） =====
                 val outUri = ImageScanner.createOutputFile(
-                    context, outRoot, item.relativePath
+                    context, outRoot, item.relativePath,
+                    subDir = BatchState.batchSubDir
                 )
                 if (outUri == null) {
                     BatchState.updateItem(index) {

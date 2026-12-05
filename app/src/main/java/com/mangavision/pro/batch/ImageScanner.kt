@@ -159,14 +159,31 @@ object ImageScanner {
         context: Context,
         outRoot: DocumentFile,
         relativePath: String,
-        mimeType: String = "image/png"
+        mimeType: String = "image/png",
+        subDir: String = ""
     ): Uri? {
         return try {
+            var dir = outRoot
+
+            // 选文件夹批次：全部进入"时间_文件夹名"单一子目录。
+            // 文件名用扁平化相对路径（第01话/001.jpg → 第01话_001.png），
+            // 避免不同子目录的同名图片互相覆盖，同时保证单条重试可定位到同一文件。
+            if (subDir.isNotBlank()) {
+                val existing = dir.findFile(subDir)
+                dir = when {
+                    existing != null && existing.isDirectory -> existing
+                    existing != null -> return null
+                    else -> dir.createDirectory(subDir) ?: return null
+                }
+                val flatName = relativePath.replace('/', '_').substringBeforeLast('.') + ".png"
+                dir.findFile(flatName)?.delete()
+                return dir.createFile(mimeType, flatName)?.uri
+            }
+
+            // 多选图片：relativePath 本身即文件名，平铺在根目录
             val segments = relativePath.split('/').filter { it.isNotEmpty() }
             if (segments.isEmpty()) return null
 
-            // 逐级创建/进入子目录
-            var dir = outRoot
             for (i in 0 until segments.size - 1) {
                 val seg = segments[i]
                 val existing = dir.findFile(seg)
@@ -177,11 +194,8 @@ object ImageScanner {
                 }
             }
 
-            // 文件名转为 .png（输出统一格式）
             val fileName = segments.last().substringBeforeLast('.') + ".png"
-            // 已存在则删除（覆盖）
             dir.findFile(fileName)?.delete()
-
             dir.createFile(mimeType, fileName)?.uri
         } catch (e: Exception) {
             null
