@@ -1,7 +1,9 @@
 package com.mangavision.pro.ui
 
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -13,9 +15,14 @@ import com.mangavision.pro.databinding.ItemTaskBinding
 /**
  * 任务列表适配器。
  *
- * 用 DiffUtil 做最小刷新，避免批量处理时整列表闪烁。
+ * v4.0.0：
+ * - 新增失败项「重试」按钮
+ * - 诊断信息独立一行，超长可省略
+ * - 当前处理行高亮
  */
-class TaskAdapter : RecyclerView.Adapter<TaskAdapter.VH>() {
+class TaskAdapter(
+    private val onRetry: (Int) -> Unit
+) : RecyclerView.Adapter<TaskAdapter.VH>() {
 
     private var items: List<BatchState.ItemStatus> = emptyList()
 
@@ -43,66 +50,97 @@ class TaskAdapter : RecyclerView.Adapter<TaskAdapter.VH>() {
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        holder.bind(items[position], position)
+        holder.bind(items[position], position, onRetry)
     }
 
     class VH(private val b: ItemTaskBinding) : RecyclerView.ViewHolder(b.root) {
 
-        fun bind(item: BatchState.ItemStatus, index: Int) {
+        fun bind(item: BatchState.ItemStatus, index: Int, onRetry: (Int) -> Unit) {
             val ctx = b.root.context
             b.textIndex.text = "${index + 1}"
-
-            // 文件名与相对路径分开显示，层级一目了然
             b.textName.text = item.name
+
+            // 子目录
             val dir = item.relativePath.substringBeforeLast('/', "")
             if (dir.isEmpty()) {
-                b.textPath.visibility = android.view.View.GONE
+                b.textPath.visibility = View.GONE
             } else {
-                b.textPath.visibility = android.view.View.VISIBLE
+                b.textPath.visibility = View.VISIBLE
                 b.textPath.text = "📁 $dir"
             }
 
-            val stateColor: String
+            // 状态着色
+            val stateColor: Int
             val stateText: String
             val dotRes: Int
             when (item.state) {
                 BatchState.ItemStatus.State.PENDING -> {
-                    dotRes = R.color.dot_pending; stateText = "待处理"; stateColor = "#AAAAAA"
+                    dotRes = R.color.dot_pending
+                    stateText = ctx.getString(R.string.state_pending)
+                    stateColor = ContextCompat.getColor(ctx, R.color.text_hint)
                 }
                 BatchState.ItemStatus.State.RUNNING -> {
-                    dotRes = R.color.brand_primary; stateText = "处理中"; stateColor = "#FF6B35"
+                    dotRes = R.color.brand_primary
+                    stateText = ctx.getString(R.string.state_running)
+                    stateColor = ContextCompat.getColor(ctx, R.color.brand_primary)
                 }
                 BatchState.ItemStatus.State.SUCCESS -> {
-                    dotRes = R.color.dot_success; stateText = "完成"; stateColor = "#4CAF50"
+                    dotRes = R.color.dot_success
+                    stateText = ctx.getString(R.string.state_success)
+                    stateColor = ContextCompat.getColor(ctx, R.color.success)
                 }
                 BatchState.ItemStatus.State.FAILED -> {
-                    dotRes = R.color.dot_failed; stateText = "失败"; stateColor = "#D9534F"
+                    dotRes = R.color.dot_failed
+                    stateText = ctx.getString(R.string.state_failed)
+                    stateColor = ContextCompat.getColor(ctx, R.color.danger)
                 }
                 BatchState.ItemStatus.State.SKIPPED -> {
-                    dotRes = R.color.dot_pending; stateText = "跳过"; stateColor = "#999999"
+                    dotRes = R.color.dot_pending
+                    stateText = ctx.getString(R.string.state_skipped)
+                    stateColor = ContextCompat.getColor(ctx, R.color.text_hint)
                 }
             }
 
-            // 圆点着色（保留 oval 形状）
             b.dotState.background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(ContextCompat.getColor(ctx, dotRes))
             }
 
-            // 失败时显示原因；成功时显示诊断统计（识别/块/译/画）
-            b.textState.text = when {
-                item.message.isNotBlank() &&
-                    (item.state == BatchState.ItemStatus.State.FAILED ||
-                        item.state == BatchState.ItemStatus.State.SUCCESS) -> item.message
-                else -> stateText
-            }
-            b.textState.setTextColor(android.graphics.Color.parseColor(stateColor))
+            b.textState.text = stateText
+            b.textState.setTextColor(stateColor)
 
-            // 当前处理行加底色高亮
-            b.root.setBackgroundColor(
+            // 诊断信息：成功/失败都显示
+            if (item.message.isNotBlank()) {
+                b.textDiag.visibility = View.VISIBLE
+                b.textDiag.text = if (item.state == BatchState.ItemStatus.State.FAILED) {
+                    "⚠ ${item.message}"
+                } else {
+                    item.message
+                }
+                b.textDiag.setTextColor(
+                    if (item.state == BatchState.ItemStatus.State.FAILED)
+                        ContextCompat.getColor(ctx, R.color.danger)
+                    else ContextCompat.getColor(ctx, R.color.text_hint)
+                )
+            } else {
+                b.textDiag.visibility = View.GONE
+            }
+
+            // 重试按钮：仅失败项显示
+            val canRetry = item.state == BatchState.ItemStatus.State.FAILED &&
+                BatchState.phase != BatchState.Phase.RUNNING
+            b.btnRetry.visibility = if (canRetry) View.VISIBLE else View.GONE
+            if (canRetry) {
+                b.btnRetry.setOnClickListener { onRetry(index) }
+            } else {
+                b.btnRetry.setOnClickListener(null)
+            }
+
+            // 当前处理行轻高亮
+            b.root.setCardBackgroundColor(
                 if (item.state == BatchState.ItemStatus.State.RUNNING)
-                    android.graphics.Color.parseColor("#FFF3ED")
-                else android.graphics.Color.WHITE
+                    ContextCompat.getColor(ctx, R.color.brand_primary_light)
+                else ContextCompat.getColor(ctx, R.color.bg_card)
             )
         }
     }

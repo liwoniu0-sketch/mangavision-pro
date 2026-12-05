@@ -135,6 +135,7 @@ class BatchService : Service() {
     private fun buildOptions(): PipelineOrchestrator.Options {
         val prefs = com.mangavision.pro.util.Prefs(this)
         val provider = prefs.translateProvider
+        val adv = prefs.advanced()
         val cfg = TranslateEngine.Config(
             targetIso = "zh-CN",
             llmApiUrl = prefs.llmUrl,
@@ -142,16 +143,22 @@ class BatchService : Service() {
             llmModel = prefs.llmModel,
             useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank(),
             provider = provider,
-            relayUrl = prefs.relayUrl
+            relayUrl = prefs.relayUrl,
+            adv = adv
         )
         return PipelineOrchestrator.Options(
             sourceLang = null,
             translateConfig = cfg,
-            style = Typesetter.Style(allowVertical = prefs.verticalOutput),
+            style = Typesetter.Style(
+                allowVertical = adv.verticalOutput,
+                minTextSize = adv.minFontSize,
+                maxTextSize = adv.maxFontSize,
+                padding = adv.textPadding
+            ),
             ocrProvider = prefs.ocrProvider,
             translateProvider = provider,
             ocrSpaceKey = prefs.ocrSpaceKey,
-            translateSfx = prefs.translateSfx
+            translateSfx = adv.translateSfx
         )
     }
 

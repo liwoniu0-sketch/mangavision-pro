@@ -1,27 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 品牌色 -->
-    <color name="brand_primary">#FF6B35</color>
-    <color name="brand_primary_dark">#D14A16</color>
-    <color name="brand_primary_light">#FFEFE8</color>
-    <color name="brand_secondary">#3D5A80</color>
+    <!-- ===== 主色：柔和靛蓝，替代刺眼橙 ===== -->
+    <color name="brand_primary">#5B6CF9</color>
+    <color name="brand_primary_dark">#4453D6</color>
+    <color name="brand_primary_light">#EEF0FE</color>
 
-    <!-- 背景与文字 -->
-    <color name="bg_page">#F2F3F5</color>
-    <color name="bg_input">#F7F8FA</color>
-    <color name="text_primary">#1A1A1A</color>
+    <!-- ===== 辅助色 ===== -->
+    <color name="brand_secondary">#7C3AED</color>
+    <color name="accent_teal">#10B981</color>
+    <color name="accent_amber">#F59E0B</color>
+
+    <!-- ===== 背景层次（三级）===== -->
+    <color name="bg_page">#F6F7FB</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_input">#F8F9FC</color>
+    <color name="bg_chip">#EDEFF7</color>
+
+    <!-- ===== 文字层次 ===== -->
+    <color name="text_primary">#1A1D2E</color>
     <color name="text_secondary">#6B7280</color>
     <color name="text_hint">#9CA3AF</color>
-    <color name="border">#D5D8DE</color>
+    <color name="text_on_brand">#FFFFFF</color>
 
-    <!-- 状态色 -->
-    <color name="success">#2E9E5B</color>
-    <color name="success_light">#E8F6EE</color>
-    <color name="danger">#D9363E</color>
-    <color name="danger_light">#FDECEC</color>
-    <color name="warning">#E8A33D</color>
+    <!-- ===== 描边 ===== -->
+    <color name="border">#E4E7F0</color>
+    <color name="border_strong">#D1D5E0</color>
 
-    <color name="dot_pending">#C4C9D2</color>
-    <color name="dot_success">#2E9E5B</color>
-    <color name="dot_failed">#D9363E</color>
+    <!-- ===== 状态色（柔和版）===== -->
+    <color name="success">#10B981</color>
+    <color name="success_light">#ECFDF5</color>
+    <color name="danger">#EF4444</color>
+    <color name="danger_light">#FEF2F2</color>
+    <color name="warning">#F59E0B</color>
+    <color name="warning_light">#FFFBEB</color>
+
+    <!-- ===== 任务状态点 ===== -->
+    <color name="dot_pending">#C9CEDB</color>
+    <color name="dot_success">#10B981</color>
+    <color name="dot_failed">#EF4444</color>
+    <color name="dot_running">#5B6CF9</color>
+
+    <!-- ===== 渐变辅助 ===== -->
+    <color name="gradient_start">#5B6CF9</color>
+    <color name="gradient_end">#7C3AED</color>
 </resources>

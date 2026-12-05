@@ -68,6 +68,16 @@ object BatchState {
     @Volatile var currentName: String = ""
         private set
 
+    /**
+     * 原始扫描项（含 Uri），保留用于**单条重试**。
+     * 失败的任务项可以凭 index 直接取回源图重新处理。
+     */
+    @Volatile var scanItems: List<ImageScanner.Item> = emptyList()
+        private set
+
+    /** 取第 index 项的源信息（供单条重试） */
+    fun itemAt(index: Int): ImageScanner.Item? = scanItems.getOrNull(index)
+
     private val paused = AtomicBoolean(false)
     private val cancelled = AtomicBoolean(false)
 
@@ -121,6 +131,8 @@ object BatchState {
         items = scan.items.map {
             ItemStatus(name = it.displayName, relativePath = it.relativePath)
         }
+        // 保留源信息，供失败后的单条重试
+        scanItems = scan.items
         currentIndex = 0
         totalSuccess = 0
         totalFailed = 0
