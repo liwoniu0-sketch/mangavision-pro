@@ -27,6 +27,7 @@ import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,6 +49,9 @@ class MainActivity : AppCompatActivity() {
 
     private var downloadJob: Job? = null
     private var pendingVersion: String = ""
+
+    /** 重试防重入：单条/批量重试期间为 true，杜绝重复点击重复烧额度 */
+    private var retrying: Boolean = false
 
     // ---------- 选择器 ----------
 
@@ -191,6 +195,7 @@ class MainActivity : AppCompatActivity() {
             pickOutput.launch(null)
         }
         binding.btnStart.setOnClickListener { startBatch() }
+        binding.btnRetryAll.setOnClickListener { retryAllFailed() }
 
         binding.btnPause.setOnClickListener {
             when (BatchState.phase) {
@@ -482,6 +487,16 @@ class MainActivity : AppCompatActivity() {
         binding.btnPickImages.isEnabled = !running
         binding.btnStart.isEnabled = hasItems && outputUri != null && !running
         binding.btnStart.alpha = if (binding.btnStart.isEnabled) 1f else 0.55f
+
+        // 批量重试按钮：仅在任务结束、存在可重试失败项、且当前无任务时显示
+        val failedRetryable = BatchState.items.count {
+            it.state == com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED && it.retryable
+        }
+        binding.btnRetryAll.visibility =
+            if (!running && !retrying && failedRetryable > 0) View.VISIBLE else View.GONE
+        binding.btnRetryAll.isEnabled = !retrying
+        binding.btnRetryAll.text =
+            getString(com.mangavision.pro.R.string.btn_retry_all_failed) + " ($failedRetryable)"
     }
 
     private fun updateOutputLabel() {
@@ -497,19 +512,71 @@ class MainActivity : AppCompatActivity() {
      * 单条重试：只重跑失败的那一张，不用整批重来。
      */
     private fun retrySingle(index: Int) {
+        if (retrying) {
+            showToast("已有重试任务进行中，请稍候")
+            return
+        }
         val item = BatchState.itemAt(index) ?: run {
             showToast("找不到该图片的源信息，请重新导入")
             return
         }
+        retrying = true
+        refreshUi()
         lifecycleScope.launch {
-            showToast("正在重试：${item.displayName}")
-            val runner = com.mangavision.pro.batch.SingleRetryRunner(this@MainActivity)
-            val r = runner.retry(index) { stage ->
-                runOnUiThread { binding.textProgressTitle.text = stage }
+            try {
+                showToast("正在重试：" + item.displayName)
+                val runner = com.mangavision.pro.batch.SingleRetryRunner(this@MainActivity)
+                val r = runner.retry(index) { stage ->
+                    runOnUiThread { binding.textProgressTitle.text = stage }
+                }
+                adapter.submit(BatchState.items)
+                showToast(if (r.success) "重试成功" else "重试失败：" + r.message)
+            } finally {
+                retrying = false
+                refreshUi()
             }
-            adapter.submit(BatchState.items)
-            showToast(if (r.success) "重试成功" else "重试失败：${r.message}")
-            refreshUi()
+        }
+    }
+
+    /**
+     * 批量重试全部"可恢复"的失败项。
+     * 只重试网络/内存/异常类失败，跳过 IO 类（写入/保存失败，重试大概率仍失败）。
+     * 复用 SingleRetryRunner 逐个处理，带防重入与进度提示。
+     */
+    private fun retryAllFailed() {
+        if (retrying) {
+            showToast("已有重试任务进行中，请稍候")
+            return
+        }
+        val indices = BatchState.items.mapIndexedNotNull { i, it ->
+            if (it.state == com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED && it.retryable) i else null
+        }
+        if (indices.isEmpty()) {
+            showToast("没有可重试的失败项")
+            return
+        }
+        retrying = true
+        refreshUi()
+        lifecycleScope.launch {
+            var ok = 0
+            var fail = 0
+            try {
+                val runner = com.mangavision.pro.batch.SingleRetryRunner(this@MainActivity)
+                for ((n, idx) in indices.withIndex()) {
+                    if (!isActive) break
+                    val name = BatchState.itemAt(idx)?.displayName ?: ("第 " + (idx + 1) + " 张")
+                    runOnUiThread {
+                        binding.textProgressTitle.text = "批量重试 " + (n + 1) + "/" + indices.size + "：" + name
+                    }
+                    val r = runner.retry(idx)
+                    if (r.success) ok++ else fail++
+                    adapter.submit(BatchState.items)
+                }
+                showToast("批量重试完成：成功 " + ok + "，失败 " + fail)
+            } finally {
+                retrying = false
+                refreshUi()
+            }
         }
     }
 

@@ -27,13 +27,19 @@ object BatchState {
 
     enum class Phase { IDLE, SCANNING, RUNNING, PAUSED, DONE, CANCELLED, FAILED }
 
+    /** 失败原因分类，供"批量重试"判断是否值得重试 */
+    enum class FailKind { NETWORK, MEMORY, IO, OTHER }
+
     data class ItemStatus(
         val name: String,
         val relativePath: String,
         val state: State = State.PENDING,
-        val message: String = ""
+        val message: String = "",
+        val failKind: FailKind = FailKind.OTHER
     ) {
         enum class State { PENDING, RUNNING, SUCCESS, FAILED, SKIPPED }
+        /** IO 类失败（写入/保存）重试大概率仍失败，不纳入批量重试 */
+        val retryable: Boolean get() = failKind != FailKind.IO
     }
 
     @Volatile var phase: Phase = Phase.IDLE
@@ -348,12 +354,20 @@ class BatchRunner(
                         }
                         outcome.output.recycle()
                         BatchState.updateItem(index) {
-                            it.copy(state = BatchState.ItemStatus.State.FAILED, message = msg)
+                            it.copy(
+                                state = BatchState.ItemStatus.State.FAILED,
+                                message = msg,
+                                failKind = FailKind.NETWORK
+                            )
                         }
                         BatchState.incFailed()
                     } else {
                         BatchState.updateItem(index) {
-                            it.copy(state = BatchState.ItemStatus.State.FAILED, message = msg)
+                            it.copy(
+                                state = BatchState.ItemStatus.State.FAILED,
+                                message = msg,
+                                failKind = FailKind.NETWORK
+                            )
                         }
                         BatchState.incFailed()
                     }
@@ -367,7 +381,11 @@ class BatchRunner(
                 )
                 if (outUri == null) {
                     BatchState.updateItem(index) {
-                        it.copy(state = BatchState.ItemStatus.State.FAILED, message = "写入失败")
+                        it.copy(
+                            state = BatchState.ItemStatus.State.FAILED,
+                            message = "写入失败",
+                            failKind = FailKind.IO
+                        )
                     }
                     BatchState.incFailed()
                     outcome.output.recycle()
@@ -403,7 +421,11 @@ class BatchRunner(
                     BatchState.incSuccess()
                 } else {
                     BatchState.updateItem(index) {
-                        it.copy(state = BatchState.ItemStatus.State.FAILED, message = "保存失败")
+                        it.copy(
+                            state = BatchState.ItemStatus.State.FAILED,
+                            message = "保存失败",
+                            failKind = FailKind.IO
+                        )
                     }
                     BatchState.incFailed()
                 }
@@ -411,7 +433,11 @@ class BatchRunner(
                 throw e
             } catch (e: OutOfMemoryError) {
                 BatchState.updateItem(index) {
-                    it.copy(state = BatchState.ItemStatus.State.FAILED, message = "内存不足")
+                    it.copy(
+                        state = BatchState.ItemStatus.State.FAILED,
+                        message = "内存不足",
+                        failKind = FailKind.MEMORY
+                    )
                 }
                 BatchState.incFailed()
                 System.gc()
@@ -419,7 +445,8 @@ class BatchRunner(
                 BatchState.updateItem(index) {
                     it.copy(
                         state = BatchState.ItemStatus.State.FAILED,
-                        message = e.message ?: "未知错误"
+                        message = e.message ?: "未知错误",
+                        failKind = FailKind.OTHER
                     )
                 }
                 BatchState.incFailed()
