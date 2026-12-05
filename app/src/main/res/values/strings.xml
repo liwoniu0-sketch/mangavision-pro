@@ -2,24 +2,20 @@
 <resources>
     <string name="app_name">漫画汉化 Pro</string>
 
-    <!-- 按钮 -->
-    <string name="btn_pick_folder">📁 选择文件夹</string>
-    <string name="btn_pick_images">🖼 多选图片</string>
+    <!-- ===== 主界面 ===== -->
+    <string name="btn_pick_folder">选择文件夹</string>
+    <string name="btn_pick_images">多选图片</string>
     <string name="btn_start_batch">开始批量汉化</string>
     <string name="btn_pause">暂停</string>
     <string name="btn_resume">继续</string>
-    <string name="btn_cancel_task">取消任务</string>
+    <string name="btn_cancel_task">取消</string>
     <string name="btn_choose">选择</string>
-    <string name="btn_settings_entry">⚙  设置与更新</string>
+    <string name="btn_settings_entry">设置</string>
 
-    <!-- 输出目录 -->
     <string name="output_prefix">导出到</string>
-    <string name="output_unset">未选择（点击右侧选择）</string>
+    <string name="output_unset">未选择</string>
+    <string name="update_badge">发现新版本</string>
 
-    <!-- 更新 -->
-    <string name="update_badge">🎉 发现新版本</string>
-
-    <!-- 进度 -->
     <string name="progress_preparing">准备中</string>
     <string name="progress_running">正在汉化</string>
     <string name="progress_paused">已暂停</string>
@@ -27,53 +23,88 @@
     <string name="progress_cancelled">已取消</string>
     <string name="progress_failed">任务失败</string>
 
-    <!-- 空状态 -->
     <string name="empty_title">还没有待翻译的图片</string>
-    <string name="empty_desc">点击「选择文件夹」自动读取内部所有图片\n也可以「多选图片」逐张挑选</string>
+    <string name="empty_desc">点「选择文件夹」自动读取内部所有图片\n也可以「多选图片」逐张挑选</string>
 
-    <!-- 设置 -->
+    <!-- ===== 设置页 ===== -->
     <string name="settings_title">设置</string>
-    <string name="settings_engine">翻译引擎</string>
-    <string name="settings_engine_desc">留空则不启用大模型，自动使用免费的 Google / 微软翻译接口</string>
-    <string name="settings_ocr">OCR 文字识别引擎</string>
-    <string name="settings_ocr_desc">ML Kit 为本地离线模型，零成本零延迟，推荐优先使用</string>
-    <string name="label_translate_provider">选择翻译服务商</string>
-    <string name="provider_auto">自动选择（推荐）</string>
-    <string name="ocr_auto">自动判别语种（推荐）</string>
-    <string name="ocrspace_key">OCR.space API Key（可选）</string>
-    <string name="ocrspace_key_hint">留空则使用内置测试 Key，可能不稳定</string>
-    <string name="settings_appearance">翻译外观</string>
+    <string name="settings_model">大模型</string>
+    <string name="settings_model_desc">选择服务商后自动填入接口地址，只需粘贴 Key</string>
+    <string name="settings_provider">服务商</string>
+    <string name="settings_translate">翻译策略</string>
+    <string name="settings_ocr">文字识别</string>
+    <string name="settings_advanced">高级参数</string>
+    <string name="settings_appearance">译文外观</string>
     <string name="settings_about">关于与更新</string>
 
     <string name="llm_api_url">接口地址</string>
-    <string name="llm_api_url_hint">例如 https://api.deepseek.com/v1/chat/completions</string>
+    <string name="llm_api_url_hint">选择服务商后自动填充</string>
     <string name="llm_api_key">API Key</string>
-    <string name="llm_api_key_hint">粘贴你的密钥，仅保存在本机</string>
+    <string name="llm_api_key_hint">仅保存在本机，不会上传</string>
     <string name="llm_model">模型名</string>
-    <string name="llm_model_hint">例如 deepseek-chat</string>
+    <string name="llm_model_hint">点击选择推荐模型</string>
 
-    <string name="vertical_output">竖排输出译文（日漫一般选关）</string>
-    <string name="translate_sfx">翻译拟声词（默认关闭）</string>
-    <string name="translate_sfx_desc">关闭后跳过「ドーン」「ゴゴゴ」这类音效字，可显著减少翻译请求、提升速度；开启后全部翻译但速度较慢</string>
+    <string name="label_translate_provider">翻译服务商</string>
+    <string name="provider_auto">自动选择（推荐）</string>
+    <string name="ocr_auto">自动判别语种（推荐）</string>
+    <string name="ocrspace_key">OCR.space Key（可选）</string>
+    <string name="ocrspace_key_hint">留空使用内置测试 Key</string>
+
+    <string name="relay_url">自建中转地址（可选）</string>
+    <string name="relay_url_hint">留空不启用</string>
+
+    <string name="vertical_output">竖排输出译文</string>
+    <string name="translate_sfx">翻译拟声词</string>
+    <string name="translate_sfx_desc">关闭可跳过「ドーン」「ゴゴゴ」等音效字，显著提速</string>
+
+    <!-- ===== 测试按钮 ===== -->
+    <string name="btn_test_llm">测试连通性</string>
+    <string name="btn_test_sensitive">测试敏感词</string>
+    <string name="btn_diagnose">链路诊断</string>
+    <string name="test_sensitive_desc">用含暴力词的台词实测模型是否会拒答</string>
+    <string name="diagnose_desc">逐项测试单条/批量/免费通道，定位问题</string>
+    <string name="btn_test_google">测 Google</string>
+    <string name="btn_test_edge">测 Edge</string>
+    <string name="test_free_engine">免费通道（不通时自动熔断）</string>
+    <string name="testing">测试中…</string>
+
     <string name="btn_save">保存设置</string>
     <string name="btn_check_update">检查更新</string>
     <string name="update_checking">正在检查…</string>
-    <string name="btn_back">返回</string>
 
-    <!-- 连通性测试 -->
-    <string name="btn_test_llm">🔌 测试 AI 大模型连通性</string>
-    <string name="btn_test_sensitive">🔞 测试敏感词能否翻译</string>
-    <string name="test_sensitive_desc">用含暴力/粗俗词的台词实测，检测该模型是否会拒答</string>
-    <string name="btn_diagnose">🩺 端到端链路诊断</string>
-    <string name="diagnose_desc">逐项测试单条/批量/免费通道，定位"测试通过但任务失败"的原因</string>
-    <string name="relay_url">自建中转地址（可选）</string>
-    <string name="relay_url_hint">留空不启用；填了会在免费通道失败时兜底</string>
-    <string name="btn_test_google">测 Google 免费</string>
-    <string name="btn_test_edge">测 Edge 免费</string>
-    <string name="test_free_engine">免费通道连通性（不通时会自动熔断，不拖慢翻译）</string>
-    <string name="testing">测试中…</string>
+    <!-- ===== 高级参数 ===== -->
+    <string name="adv_retry">重试次数</string>
+    <string name="adv_whole_retries">整页重试次数</string>
+    <string name="adv_chunk_retries">分片重试次数</string>
+    <string name="adv_single_retries">单条重试次数</string>
+    <string name="adv_concurrency">并发请求数</string>
+    <string name="adv_chunk_size">每片块数</string>
+    <string name="adv_timeout">超时（秒）</string>
+    <string name="adv_connect_timeout">连接超时</string>
+    <string name="adv_read_timeout">读取超时</string>
+    <string name="adv_tokens">Token 预算</string>
+    <string name="adv_tokens_per_block">每块 token</string>
+    <string name="adv_max_tokens">最大 token</string>
+    <string name="adv_budget">总时长预算（毫秒）</string>
+    <string name="adv_budget_max">最大预算</string>
+    <string name="adv_temperature">温度（0~1.5）</string>
+    <string name="adv_accept_ratio">整页成功阈值（0~1）</string>
+    <string name="adv_font">字号范围</string>
+    <string name="adv_min_font">最小字号</string>
+    <string name="adv_max_font">最大字号</string>
+    <string name="adv_padding">气泡内边距</string>
+    <string name="adv_prefer_whole">优先整页批量（推荐开）</string>
+    <string name="adv_backoff">限流时退避重试</string>
+    <string name="adv_preset">快速预设</string>
+    <string name="adv_preset_default">默认</string>
+    <string name="adv_preset_fast">激进（快）</string>
+    <string name="adv_preset_safe">稳妥（准）</string>
 
-    <!-- 状态 -->
+    <!-- ===== 任务项 ===== -->
+    <string name="btn_retry">重试</string>
+    <string name="btn_retry_all_failed">重试全部失败项</string>
+
+    <!-- ===== 状态文字 ===== -->
     <string name="state_pending">待处理</string>
     <string name="state_running">处理中</string>
     <string name="state_success">完成</string>

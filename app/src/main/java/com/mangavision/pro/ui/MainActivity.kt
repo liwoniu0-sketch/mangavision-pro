@@ -91,7 +91,7 @@ class MainActivity : AppCompatActivity() {
 
         applyWindowInsets()
 
-        adapter = TaskAdapter()
+        adapter = TaskAdapter { index -> retrySingle(index) }
         binding.recyclerTasks.layoutManager = LinearLayoutManager(this)
         binding.recyclerTasks.adapter = adapter
 
@@ -409,6 +409,26 @@ class MainActivity : AppCompatActivity() {
 
     private fun isBusy() = BatchState.phase == BatchState.Phase.RUNNING ||
         BatchState.phase == BatchState.Phase.PAUSED
+
+    /**
+     * 单条重试：只重跑失败的那一张，不用整批重来。
+     */
+    private fun retrySingle(index: Int) {
+        val item = BatchState.itemAt(index) ?: run {
+            showToast("找不到该图片的源信息，请重新导入")
+            return
+        }
+        lifecycleScope.launch {
+            showToast("正在重试：${item.displayName}")
+            val runner = com.mangavision.pro.batch.SingleRetryRunner(this@MainActivity)
+            val r = runner.retry(index) { stage ->
+                runOnUiThread { binding.textProgressTitle.text = stage }
+            }
+            adapter.submit(BatchState.items)
+            showToast(if (r.success) "重试成功" else "重试失败：${r.message}")
+            refreshUi()
+        }
+    }
 
     /** 从 tree uri 推断可读名称 */
     private fun resolveDisplayName(uri: Uri): String {

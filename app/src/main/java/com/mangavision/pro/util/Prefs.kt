@@ -2,15 +2,25 @@ package com.mangavision.pro.util
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.mangavision.pro.engine.AdvancedConfig
 import com.mangavision.pro.engine.EngineCatalog
+import com.mangavision.pro.engine.LlmProviders
 
-/** 轻量配置存储 */
+/** 全部持久化配置 */
 class Prefs(context: Context) {
 
     private val sp: SharedPreferences =
         context.getSharedPreferences("mvp_prefs", Context.MODE_PRIVATE)
 
-    // ---------- 翻译引擎 ----------
+    // ---------- 大模型 ----------
+
+    /** 选中的提供商 id */
+    var providerId: String
+        get() = sp.getString("llm_provider_id", "deepseek") ?: "deepseek"
+        set(v) = sp.edit().putString("llm_provider_id", v).apply()
+
+    val llmProvider: LlmProviders.Provider
+        get() = LlmProviders.byId(providerId)
 
     var llmUrl: String
         get() = sp.getString("llm_url", "") ?: ""
@@ -29,7 +39,8 @@ class Prefs(context: Context) {
         get() = sp.getString("relay_url", "") ?: ""
         set(v) = sp.edit().putString("relay_url", v).apply()
 
-    /** 用户选择的翻译引擎 */
+    // ---------- 翻译引擎选择 ----------
+
     var translateProviderId: String
         get() = sp.getString("translate_provider", "auto") ?: "auto"
         set(v) = sp.edit().putString("translate_provider", v).apply()
@@ -39,7 +50,6 @@ class Prefs(context: Context) {
 
     // ---------- OCR 引擎 ----------
 
-    /** 用户选择的 OCR 引擎 */
     var ocrProviderId: String
         get() = sp.getString("ocr_provider", "auto") ?: "auto"
         set(v) = sp.edit().putString("ocr_provider", v).apply()
@@ -47,22 +57,88 @@ class Prefs(context: Context) {
     val ocrProvider: EngineCatalog.OcrProvider
         get() = EngineCatalog.OcrProvider.byId(ocrProviderId)
 
-    /** OCR.space 用户自己的 Key（可选，为空则用内置测试 Key） */
     var ocrSpaceKey: String
         get() = sp.getString("ocrspace_key", "") ?: ""
         set(v) = sp.edit().putString("ocrspace_key", v).apply()
 
-    // ---------- 外观 ----------
+    // ---------- 高级参数 ----------
 
-    /** 竖排输出开关 */
+    /**
+     * 读取全部高级参数。
+     * 每项单独存储，便于设置页逐项编辑。
+     */
+    fun advanced(): AdvancedConfig {
+        val d = AdvancedConfig.DEFAULT
+        return AdvancedConfig(
+            wholePageRetries = sp.getInt("adv_whole_retries", d.wholePageRetries),
+            chunkRetries = sp.getInt("adv_chunk_retries", d.chunkRetries),
+            singleRetries = sp.getInt("adv_single_retries", d.singleRetries),
+            chunkSize = sp.getInt("adv_chunk_size", d.chunkSize),
+            concurrency = sp.getInt("adv_concurrency", d.concurrency),
+            connectTimeoutSec = sp.getInt("adv_connect_timeout", d.connectTimeoutSec),
+            readTimeoutSec = sp.getInt("adv_read_timeout", d.readTimeoutSec),
+            callTimeoutSec = sp.getInt("adv_call_timeout", d.callTimeoutSec),
+            temperature = sp.getFloat("adv_temperature", d.temperature.toFloat()).toDouble(),
+            tokensPerBlock = sp.getInt("adv_tokens_per_block", d.tokensPerBlock),
+            maxTokensCeiling = sp.getInt("adv_max_tokens", d.maxTokensCeiling),
+            budgetPerBlockMs = sp.getLong("adv_budget_per_block", d.budgetPerBlockMs),
+            budgetMinMs = sp.getLong("adv_budget_min", d.budgetMinMs),
+            budgetMaxMs = sp.getLong("adv_budget_max", d.budgetMaxMs),
+            wholePageAcceptRatio = sp.getFloat(
+                "adv_accept_ratio", d.wholePageAcceptRatio.toFloat()
+            ).toDouble(),
+            translateSfx = sp.getBoolean("adv_translate_sfx", d.translateSfx),
+            preferWholePage = sp.getBoolean("adv_prefer_whole", d.preferWholePage),
+            backoffOnRateLimit = sp.getBoolean("adv_backoff", d.backoffOnRateLimit),
+            backoffAttempts = sp.getInt("adv_backoff_attempts", d.backoffAttempts),
+            minFontSize = sp.getFloat("adv_min_font", d.minFontSize),
+            maxFontSize = sp.getFloat("adv_max_font", d.maxFontSize),
+            textPadding = sp.getFloat("adv_padding", d.textPadding),
+            verticalOutput = sp.getBoolean("vertical_output", d.verticalOutput)
+        ).sanitized()
+    }
+
+    /** 保存全部高级参数 */
+    fun saveAdvanced(c: AdvancedConfig) {
+        val s = c.sanitized()
+        sp.edit()
+            .putInt("adv_whole_retries", s.wholePageRetries)
+            .putInt("adv_chunk_retries", s.chunkRetries)
+            .putInt("adv_single_retries", s.singleRetries)
+            .putInt("adv_chunk_size", s.chunkSize)
+            .putInt("adv_concurrency", s.concurrency)
+            .putInt("adv_connect_timeout", s.connectTimeoutSec)
+            .putInt("adv_read_timeout", s.readTimeoutSec)
+            .putInt("adv_call_timeout", s.callTimeoutSec)
+            .putFloat("adv_temperature", s.temperature.toFloat())
+            .putInt("adv_tokens_per_block", s.tokensPerBlock)
+            .putInt("adv_max_tokens", s.maxTokensCeiling)
+            .putLong("adv_budget_per_block", s.budgetPerBlockMs)
+            .putLong("adv_budget_min", s.budgetMinMs)
+            .putLong("adv_budget_max", s.budgetMaxMs)
+            .putFloat("adv_accept_ratio", s.wholePageAcceptRatio.toFloat())
+            .putBoolean("adv_translate_sfx", s.translateSfx)
+            .putBoolean("adv_prefer_whole", s.preferWholePage)
+            .putBoolean("adv_backoff", s.backoffOnRateLimit)
+            .putInt("adv_backoff_attempts", s.backoffAttempts)
+            .putFloat("adv_min_font", s.minFontSize)
+            .putFloat("adv_max_font", s.maxFontSize)
+            .putFloat("adv_padding", s.textPadding)
+            .putBoolean("vertical_output", s.verticalOutput)
+            .apply()
+    }
+
+    // ---------- 兼容旧接口 ----------
+
+    /** 竖排输出开关（映射到高级参数） */
     var verticalOutput: Boolean
         get() = sp.getBoolean("vertical_output", false)
         set(v) = sp.edit().putBoolean("vertical_output", v).apply()
 
-    /** 是否翻译拟声词（默认关，符合汉化组惯例） */
+    /** 是否翻译拟声词 */
     var translateSfx: Boolean
-        get() = sp.getBoolean("translate_sfx", false)
-        set(v) = sp.edit().putBoolean("translate_sfx", v).apply()
+        get() = sp.getBoolean("adv_translate_sfx", false)
+        set(v) = sp.edit().putBoolean("adv_translate_sfx", v).apply()
 
     // ---------- 输出目录 ----------
 

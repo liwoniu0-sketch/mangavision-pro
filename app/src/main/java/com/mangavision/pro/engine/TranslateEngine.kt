@@ -45,35 +45,36 @@ import java.util.concurrent.TimeUnit
  */
 class TranslateEngine {
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        // ⚠️ v3.2.0 关键修复：
-        // 旧值 10 秒会杀死正常请求！
-        // DeepSeek 生成 8 块译文(约480 token)需要 15~30 秒，
-        // 10 秒必然超时 → 降级逐条 → 逐条也超时 → 204 秒全白等。
-        //
-        // 现在：连接快速失败(8s)，但允许生成慢慢跑(90s)。
-        // 真正的保护靠"总预算"而不是单请求超时。
-        .readTimeout(90, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(100, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(false)
-        .build()
-
     /**
-     * 并发路数。
+     * OkHttpClient 按配置动态构建并缓存。
      *
-     * ⚠️ 权衡：
-     * - 太大会触发中转 API 的并发限制，反而更慢
-     * - 太小则整页耗时线性增长
-     * 3 路 + 5 块/片 是实测较稳的组合。
+     * ⚠️ 旧版是类级常量，导致超时参数写死、无法从设置页调整。
+     * 现在按 (connect, read, call) 三元组缓存，配置变了自动重建。
      */
-    private val concurrency = 3
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
+    @Volatile
+    private var cachedKey: String = ""
 
-    /** 每片块数：5 块比 8 块更容易一次成功 */
-    private val chunkSize = 5
+    private fun clientFor(adv: AdvancedConfig): OkHttpClient {
+        val key = "${adv.connectTimeoutSec}/${adv.readTimeoutSec}/${adv.callTimeoutSec}"
+        cachedClient?.let { if (cachedKey == key) return it }
+        val c = OkHttpClient.Builder()
+            .connectTimeout(adv.connectTimeoutSec.toLong(), TimeUnit.SECONDS)
+            .readTimeout(adv.readTimeoutSec.toLong(), TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(adv.callTimeoutSec.toLong(), TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+        cachedClient = c
+        cachedKey = key
+        return c
+    }
 
-    data class Config(
+        /** 当前生效的配置（每次 translateBatch 开始时设置） */
+    @Volatile
+    private var currentAdv: AdvancedConfig = AdvancedConfig.DEFAULT
+data class Config(
         val targetIso: String = "zh-CN",
         val llmApiUrl: String = "",
         val llmApiKey: String = "",
@@ -82,7 +83,9 @@ class TranslateEngine {
         val provider: EngineCatalog.TranslateProvider = EngineCatalog.TranslateProvider.AUTO,
         val relayUrl: String = "",
         /** 是否翻译拟声词（默认关，符合汉化组惯例） */
-        val translateSfx: Boolean = false
+        val translateSfx: Boolean = false,
+        /** 全部可调参数 */
+        val adv: AdvancedConfig = AdvancedConfig.DEFAULT
     )
 
     private class Health {
@@ -202,60 +205,77 @@ class TranslateEngine {
     ): List<String> = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext emptyList()
 
+        val adv = cfg.adv.sanitized()
+        currentAdv = adv
         resetHealth()
         val tStart = System.currentTimeMillis()
 
         val result = MutableList(texts.size) { texts[it] }
         val hasLlm = cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
 
-        // 总预算：保证界面不会卡死超过这个时间
-        // 按块数估算，最少 30 秒，最多 120 秒
-        val budgetMs = (texts.size * 4000L).coerceIn(30_000L, 120_000L)
+        val budgetMs = (texts.size * adv.budgetPerBlockMs)
+            .coerceIn(adv.budgetMinMs, adv.budgetMaxMs)
         fun overBudget() = System.currentTimeMillis() - tStart > budgetMs
 
-        // ===== 1) 分片批量（主力路径）=====
         if (hasLlm && texts.size > 1) {
-            // 先试整页一次（最好的上下文一致性），失败再分片
-            var batchDone = false
-            if (!overBudget()) {
-                val whole = callLlmBatch(
-                    texts, sourceLang, cfg, promptBatch(sourceLang, texts.size)
-                )
-                if (whole != null) {
-                    var filled = 0
-                    whole.forEachIndexed { i, t ->
-                        val real = t?.trim().orEmpty()
-                        if (real.isNotEmpty() && real != texts[i].trim()) {
-                            result[i] = real
-                            filled++
+            // ===== 阶段 1：整页一次，失败按配置重试 N 次 =====
+            if (adv.preferWholePage) {
+                var wholeDone = false
+                var attempt = 0
+                while (attempt <= adv.wholePageRetries && !wholeDone && !overBudget()) {
+                    val whole = callLlmBatch(
+                        texts, sourceLang, cfg, promptBatch(sourceLang, texts.size)
+                    )
+                    if (whole != null) {
+                        var filled = 0
+                        whole.forEachIndexed { i, t ->
+                            val real = t?.trim().orEmpty()
+                            if (real.isNotEmpty() && real != texts[i].trim()) {
+                                result[i] = real
+                                filled++
+                            }
+                        }
+                        if (filled >= texts.size * adv.wholePageAcceptRatio) {
+                            wholeDone = true
+                            break
                         }
                     }
-                    // 80% 以上成功就认为整页批量成功
-                    if (filled >= texts.size * 0.8) batchDone = true
+                    attempt++
+                }
+                if (wholeDone || result.indices.all { result[it] != texts[it].trim() }) {
+                    return@withContext result
                 }
             }
 
-            // 整页失败 → 分片重试
-            if (!batchDone && !overBudget()) {
-                val chunks = texts.indices.chunked(chunkSize)
-                val sem = Semaphore(concurrency)
+            // ===== 阶段 2：分片并发（每片可重试）=====
+            if (!overBudget()) {
+                val chunks = texts.indices.chunked(adv.chunkSize)
+                val sem = Semaphore(adv.concurrency)
                 coroutineScope {
                     chunks.map { idxs ->
                         async {
                             sem.withPermit {
                                 if (overBudget()) return@withPermit
                                 val subTexts = idxs.map { texts[it] }
-                                val batch = callLlmBatch(
-                                    subTexts, sourceLang, cfg,
-                                    promptBatch(sourceLang, subTexts.size)
-                                )
-                                if (batch != null) {
-                                    batch.forEachIndexed { k, t ->
-                                        val real = t?.trim().orEmpty()
-                                        if (real.isNotEmpty() && real != subTexts[k].trim()) {
-                                            result[idxs[k]] = real
+                                var attempt = 0
+                                var done = false
+                                while (attempt <= adv.chunkRetries && !done && !overBudget()) {
+                                    val batch = callLlmBatch(
+                                        subTexts, sourceLang, cfg,
+                                        promptBatch(sourceLang, subTexts.size)
+                                    )
+                                    if (batch != null) {
+                                        var n = 0
+                                        batch.forEachIndexed { k, t ->
+                                            val real = t?.trim().orEmpty()
+                                            if (real.isNotEmpty() && real != subTexts[k].trim()) {
+                                                result[idxs[k]] = real
+                                                n++
+                                            }
                                         }
+                                        if (n >= subTexts.size * adv.wholePageAcceptRatio) done = true
                                     }
+                                    attempt++
                                 }
                             }
                         }
@@ -268,25 +288,30 @@ class TranslateEngine {
             }
         }
 
-        // ===== 2) 逐条补齐（仅补未翻译的，且有预算限制）=====
+        // ===== 阶段 3：逐条补齐（可重试）=====
         if (hasLlm && !overBudget()) {
             val pending = texts.indices.filter {
                 result[it] == texts[it].trim() && texts[it].isNotBlank()
             }
             if (pending.isNotEmpty()) {
-                val sem = Semaphore(concurrency)
+                val sem = Semaphore(adv.concurrency)
                 coroutineScope {
                     pending.map { i ->
                         async {
                             sem.withPermit {
                                 if (overBudget()) return@withPermit
-                                val t = callLlmSingle(
-                                    texts[i], sourceLang, cfg, promptSingle(sourceLang)
-                                )
-                                if (!t.isNullOrBlank() && !isRefusal(t, texts[i].length)
-                                    && t.trim() != texts[i].trim()
-                                ) {
-                                    result[i] = t.trim()
+                                var attempt = 0
+                                while (attempt <= adv.singleRetries && !overBudget()) {
+                                    val t = callLlmSingle(
+                                        texts[i], sourceLang, cfg, promptSingle(sourceLang)
+                                    )
+                                    if (!t.isNullOrBlank() && !isRefusal(t, texts[i].length)
+                                        && t.trim() != texts[i].trim()
+                                    ) {
+                                        result[i] = t.trim()
+                                        break
+                                    }
+                                    attempt++
                                 }
                             }
                         }
@@ -295,10 +320,12 @@ class TranslateEngine {
             }
         }
 
-        // ===== 3) 免费通道兜底（并发）=====
-        val stillPending = texts.indices.filter { result[it] == texts[it].trim() && texts[it].isNotBlank() }
+        // ===== 阶段 4：免费通道兜底 =====
+        val stillPending = texts.indices.filter {
+            result[it] == texts[it].trim() && texts[it].isNotBlank()
+        }
         if (stillPending.isNotEmpty()) {
-            val sem = Semaphore(concurrency)
+            val sem = Semaphore(adv.concurrency)
             coroutineScope {
                 stillPending.map { i ->
                     async {
@@ -330,12 +357,14 @@ class TranslateEngine {
 
             val payload = JSONObject().apply {
                 put("model", model)
-                put("temperature", 0.2)
                 // ⚠️ 必须设 max_tokens：否则批量编号输出容易被截断，
                 // 导致后半部分解析为空（这就是"块22 译9"的直接原因之一）
-                // 中文译文每块约 40~80 汉字 ≈ 60~120 token，
-                // 这里按 200 token/块 + 300 余量，充分覆盖
-                put("max_tokens", minOf(8192, texts.size * 200 + 300))
+                // 参数从用户配置读取，不再写死
+                put("max_tokens", minOf(
+                    currentAdv.maxTokensCeiling,
+                    texts.size * currentAdv.tokensPerBlock + 300
+                ))
+                put("temperature", currentAdv.temperature)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", sysPrompt))
                     put(JSONObject().put("role", "user").put("content", numbered))
@@ -366,7 +395,7 @@ class TranslateEngine {
             val model = cfg.llmModel.ifBlank { "deepseek-chat" }
             val payload = JSONObject().apply {
                 put("model", model)
-                put("temperature", 0.3)
+                put("temperature", currentAdv.temperature)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", sysPrompt))
                     put(JSONObject().put("role", "user").put("content", src))
@@ -433,7 +462,7 @@ class TranslateEngine {
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            clientFor(currentAdv).newCall(req).execute().use { resp ->
                 val code = resp.code
                 if (code == 429 || code == 503) {
                     // 优先读 Retry-After，否则按 1.5 秒
@@ -516,7 +545,7 @@ class TranslateEngine {
                 .header("Content-Type", "application/json")
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .build()
-            client.newCall(req).execute().use { resp ->
+            clientFor(currentAdv).newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string() ?: return null
                 JSONObject(body).optString("text", "").trim().takeIf { it.isNotEmpty() }
@@ -564,7 +593,7 @@ class TranslateEngine {
                 val req = Request.Builder().url(url)
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 13; Pixel 7)")
                     .get().build()
-                client.newCall(req).execute().use { resp ->
+                clientFor(currentAdv).newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val body = resp.body?.string() ?: return@use
                     val segs = JSONArray(body).optJSONArray(0) ?: return@use
@@ -589,7 +618,7 @@ class TranslateEngine {
                     .url("https://edge.microsoft.com/translate/auth")
                     .header("User-Agent", "Mozilla/5.0")
                     .get().build()
-                client.newCall(tokenReq).execute().use { tr ->
+                clientFor(currentAdv).newCall(tokenReq).execute().use { tr ->
                     if (!tr.isSuccessful) null else tr.body?.string()?.trim()
                 }
             } catch (e: Exception) { null }
@@ -605,7 +634,7 @@ class TranslateEngine {
                 .post(payload.toRequestBody("application/json".toMediaType()))
                 .build()
 
-            client.newCall(req).execute().use { resp ->
+            clientFor(currentAdv).newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 val body = resp.body?.string() ?: return null
                 val trans = JSONArray(body).optJSONObject(0)?.optJSONArray("translations")

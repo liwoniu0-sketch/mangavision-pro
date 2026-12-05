@@ -1,0 +1,111 @@
+package com.mangavision.pro.engine
+
+/**
+ * 全部可调参数。
+ *
+ * 设计原则：**每一个影响行为的魔法数字都暴露在这里**，
+ * 用户可以在设置页逐项调整，不在代码里硬编码。
+ */
+data class AdvancedConfig(
+    // ===== 重试策略 =====
+    /** 整页请求失败后重试次数（重试完才分片） */
+    val wholePageRetries: Int = 2,
+    /** 分片请求失败后重试次数 */
+    val chunkRetries: Int = 1,
+    /** 单条请求失败后重试次数 */
+    val singleRetries: Int = 1,
+
+    // ===== 分片与并发 =====
+    /** 每个分片包含多少块 */
+    val chunkSize: Int = 5,
+    /** 全局最大并发请求数 */
+    val concurrency: Int = 3,
+
+    // ===== 超时（秒）=====
+    val connectTimeoutSec: Int = 8,
+    val readTimeoutSec: Int = 90,
+    val callTimeoutSec: Int = 100,
+
+    // ===== 模型参数 =====
+    val temperature: Double = 0.2,
+    /** 每块预算 token 数（用于计算 max_tokens） */
+    val tokensPerBlock: Int = 200,
+    /** max_tokens 上限 */
+    val maxTokensCeiling: Int = 8192,
+
+    // ===== 预算控制 =====
+    /** 每块预留毫秒数，用于算整页总预算 */
+    val budgetPerBlockMs: Long = 4000L,
+    val budgetMinMs: Long = 30_000L,
+    val budgetMaxMs: Long = 120_000L,
+    /** 整页批量成功率达到多少即认为成功（0.0~1.0） */
+    val wholePageAcceptRatio: Double = 0.8,
+
+    // ===== 功能开关 =====
+    /** 是否翻译拟声词 */
+    val translateSfx: Boolean = false,
+    /** 是否启用整页优先（关闭则直接分片） */
+    val preferWholePage: Boolean = true,
+    /** 429 限流时是否退避重试 */
+    val backoffOnRateLimit: Boolean = true,
+    /** 429 最大退避次数 */
+    val backoffAttempts: Int = 2,
+
+    // ===== 渲染参数 =====
+    /** 译文最小字号 */
+    val minFontSize: Float = 10f,
+    /** 译文最大字号 */
+    val maxFontSize: Float = 96f,
+    /** 气泡内边距 */
+    val textPadding: Float = 4f,
+    /** 是否竖排输出 */
+    val verticalOutput: Boolean = false
+) {
+    /** 校验并钳制到安全范围，防止用户填出崩溃值 */
+    fun sanitized(): AdvancedConfig = copy(
+        wholePageRetries = wholePageRetries.coerceIn(0, 5),
+        chunkRetries = chunkRetries.coerceIn(0, 5),
+        singleRetries = singleRetries.coerceIn(0, 5),
+        chunkSize = chunkSize.coerceIn(1, 30),
+        concurrency = concurrency.coerceIn(1, 10),
+        connectTimeoutSec = connectTimeoutSec.coerceIn(3, 60),
+        readTimeoutSec = readTimeoutSec.coerceIn(10, 300),
+        callTimeoutSec = callTimeoutSec.coerceIn(10, 360),
+        temperature = temperature.coerceIn(0.0, 1.5),
+        tokensPerBlock = tokensPerBlock.coerceIn(50, 1000),
+        maxTokensCeiling = maxTokensCeiling.coerceIn(512, 32000),
+        budgetPerBlockMs = budgetPerBlockMs.coerceIn(1000L, 30_000L),
+        budgetMinMs = budgetMinMs.coerceIn(10_000L, 600_000L),
+        budgetMaxMs = budgetMaxMs.coerceIn(budgetMinMs, 900_000L),
+        wholePageAcceptRatio = wholePageAcceptRatio.coerceIn(0.0, 1.0),
+        backoffAttempts = backoffAttempts.coerceIn(0, 5),
+        minFontSize = minFontSize.coerceIn(6f, 40f),
+        maxFontSize = maxFontSize.coerceIn(20f, 200f),
+        textPadding = textPadding.coerceIn(0f, 30f)
+    )
+
+    companion object {
+        /** 默认配置 */
+        val DEFAULT = AdvancedConfig()
+
+        /** 激进模式：更快但可能失败率稍高 */
+        val FAST = AdvancedConfig(
+            wholePageRetries = 1,
+            chunkSize = 8,
+            concurrency = 4,
+            readTimeoutSec = 60,
+            budgetMaxMs = 90_000L
+        )
+
+        /** 稳妥模式：更多重试，更慢但成功率最高 */
+        val SAFE = AdvancedConfig(
+            wholePageRetries = 3,
+            chunkRetries = 2,
+            singleRetries = 2,
+            chunkSize = 4,
+            concurrency = 2,
+            readTimeoutSec = 120,
+            budgetMaxMs = 180_000L
+        )
+    }
+}

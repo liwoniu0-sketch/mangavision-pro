@@ -11,9 +11,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
+import com.mangavision.pro.engine.AdvancedConfig
 import com.mangavision.pro.engine.EngineCatalog
+import com.mangavision.pro.engine.LlmProviders
 import com.mangavision.pro.engine.TranslateEngine
-import com.mangavision.pro.update.ApkDownloader
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -22,378 +23,359 @@ import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivitySettingsBinding
+    private lateinit var b: ActivitySettingsBinding
     private lateinit var prefs: Prefs
+
+    private var selectedTranslate = EngineCatalog.TranslateProvider.AUTO
+    private var selectedOcr = EngineCatalog.OcrProvider.AUTO
+    private var selectedProvider = LlmProviders.byId("deepseek")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-
-        binding = ActivitySettingsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        b = ActivitySettingsBinding.inflate(layoutInflater)
+        setContentView(b.root)
         prefs = Prefs(this)
 
-        // 处理状态栏 inset，避免内容被遮挡
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+        // 状态栏 inset
+        ViewCompat.setOnApplyWindowInsetsListener(b.scrollRoot) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or
                     WindowInsetsCompat.Type.navigationBars() or
                     WindowInsetsCompat.Type.displayCutout()
             )
-            val lp = v.layoutParams
-            v.setPadding(
-                v.paddingLeft,
-                v.paddingTop + bars.top,
-                v.paddingRight,
-                v.paddingBottom + bars.bottom
-            )
+            v.setPadding(v.paddingLeft, bars.top, v.paddingRight, bars.bottom)
             insets
         }
 
-        binding.editApiUrl.setText(prefs.llmUrl)
-        binding.editApiKey.setText(prefs.llmKey)
-        binding.editModel.setText(prefs.llmModel)
-        binding.checkVertical.isChecked = prefs.verticalOutput
-        binding.checkSfx.isChecked = prefs.translateSfx
-        binding.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
-        binding.editOcrKey.setText(prefs.ocrSpaceKey)
-        binding.editRelay.setText(prefs.relayUrl)
-
-        // 初始化引擎选择器
-        updateTranslateProviderLabel(prefs.translateProvider)
-        updateOcrProviderLabel(prefs.ocrProvider)
-
-        binding.btnTranslateProvider.setOnClickListener { pickTranslateProvider() }
-        binding.btnOcrProvider.setOnClickListener { pickOcrProvider() }
-
-        binding.btnSave.setOnClickListener { save() }
-        binding.btnCheckUpdate.setOnClickListener { checkUpdate() }
-
-        // ===== 连通性测试 =====
-        binding.btnTestLlm.setOnClickListener { testLlm() }
-        binding.btnTestSensitive.setOnClickListener { testSensitive() }
-        binding.btnDiagnose.setOnClickListener { runDiagnose() }
-        binding.btnTestGoogle.setOnClickListener { testFree("google") }
-        binding.btnTestEdge.setOnClickListener { testFree("edge") }
+        loadAll()
+        wireEvents()
     }
 
-    /**
-     * 端到端链路诊断。
-     * 这是定位"测试通过但实际任务失败"的关键工具——
-     * 因为它同时测了**单条**和**批量**两条路径。
-     */
-    private fun runDiagnose() {
-        val cfg = buildCfg()
-        if (cfg.llmApiUrl.isBlank() || cfg.llmApiKey.isBlank()) {
-            showResult("❌ 请先填写接口地址和 API Key")
-            return
-        }
-        binding.btnDiagnose.isEnabled = false
-        binding.btnDiagnose.text = getString(com.mangavision.pro.R.string.testing)
-        showResult("正在执行端到端诊断，约需 10~30 秒…")
+    // ============================================================
+    // 载入
+    // ============================================================
 
-        lifecycleScope.launch {
-            val engine = TranslateEngine()
-            val report = withContext(Dispatchers.IO) { engine.diagnose(cfg) }
-            binding.btnDiagnose.isEnabled = true
-            binding.btnDiagnose.text = getString(com.mangavision.pro.R.string.btn_diagnose)
+    private fun loadAll() {
+        // 模型
+        selectedProvider = prefs.llmProvider
+        b.btnLlmProvider.text = selectedProvider.name
+        b.textProviderNote.text = selectedProvider.note
+        b.editApiUrl.setText(prefs.llmUrl.ifBlank { selectedProvider.endpoint })
+        b.editApiKey.setText(prefs.llmKey)
+        b.editModel.setText(prefs.llmModel.ifBlank { selectedProvider.defaultModel })
 
-            showResult(report + "\n\n【判读方法】\n" +
-                "· 若『单条』✅ 但『批量』❌ → 模型不支持编号格式，已在 v2.9.1 修复为自动降级逐条\n" +
-                "· 若两项都 ❌ → Key/模型/额度问题\n" +
-                "· 若『Google』❌ 且 LLM ❌ → 无可用通道")
-        }
+        // 翻译 / OCR
+        selectedTranslate = prefs.translateProvider
+        updateTranslateLabel(selectedTranslate)
+        selectedOcr = prefs.ocrProvider
+        updateOcrLabel(selectedOcr)
+        b.editRelay.setText(prefs.relayUrl)
+        b.editOcrKey.setText(prefs.ocrSpaceKey)
+
+        // 高级参数
+        val a = prefs.advanced()
+        b.editWholeRetries.setText(a.wholePageRetries.toString())
+        b.editChunkRetries.setText(a.chunkRetries.toString())
+        b.editSingleRetries.setText(a.singleRetries.toString())
+        b.editConcurrency.setText(a.concurrency.toString())
+        b.editChunkSize.setText(a.chunkSize.toString())
+        b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
+        b.editReadTimeout.setText(a.readTimeoutSec.toString())
+        b.editTokensPerBlock.setText(a.tokensPerBlock.toString())
+        b.editMaxTokens.setText(a.maxTokensCeiling.toString())
+        b.editTemperature.setText(a.temperature.toString())
+        b.editBudgetMax.setText(a.budgetMaxMs.toString())
+        b.checkPreferWhole.isChecked = a.preferWholePage
+        b.checkBackoff.isChecked = a.backoffOnRateLimit
+
+        // 外观
+        b.checkVertical.isChecked = a.verticalOutput
+        b.checkSfx.isChecked = a.translateSfx
+        b.editMinFont.setText(a.minFontSize.toString())
+        b.editMaxFont.setText(a.maxFontSize.toString())
+        b.editPadding.setText(a.textPadding.toString())
+
+        b.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
     }
 
-    /** 敏感词测试：这是本版针对"AI 拒翻"的核心验证功能 */
-    private fun testSensitive() {
-        val cfg = buildCfg()
-        if (cfg.llmApiUrl.isBlank() || cfg.llmApiKey.isBlank()) {
-            showResult("❌ 请先填写接口地址和 API Key")
-            return
-        }
-        binding.btnTestSensitive.isEnabled = false
-        binding.btnTestSensitive.text = getString(com.mangavision.pro.R.string.testing)
-        showResult("正在测试敏感词翻译…\n测试台词：この野郎、ぶっ殺してやる！\n（含暴力词的日文，正常应译为『你这混蛋，我要宰了你！』）")
+    private fun wireEvents() {
+        b.btnLlmProvider.setOnClickListener { pickProvider() }
+        b.btnModelPick.setOnClickListener { pickModel() }
+        b.btnTranslateProvider.setOnClickListener { pickTranslate() }
+        b.btnOcrProvider.setOnClickListener { pickOcr() }
 
-        lifecycleScope.launch {
-            val engine = TranslateEngine()
-            val r = withContext(Dispatchers.IO) { engine.probeSensitive(cfg) }
-            binding.btnTestSensitive.isEnabled = true
-            binding.btnTestSensitive.text = getString(com.mangavision.pro.R.string.btn_test_sensitive)
+        b.btnPresetDefault.setOnClickListener { applyPreset(AdvancedConfig.DEFAULT) }
+        b.btnPresetFast.setOnClickListener { applyPreset(AdvancedConfig.FAST) }
+        b.btnPresetSafe.setOnClickListener { applyPreset(AdvancedConfig.SAFE) }
 
-            showResult(buildString {
-                append(if (r.success) "✅ 通过\n" else "❌ 被拒\n")
-                append("耗时：${r.latencyMs}ms\n")
-                if (r.success) {
-                    append("译文：").append(r.sample).append("\n\n")
-                    append("该模型可以翻译敏感内容，反审核提示词生效。")
-                } else {
-                    append("原因：").append(r.error).append("\n\n")
-                    append("说明：该模型安全对齐较严。\n")
-                    append("建议：\n")
-                    append("· 换用审核较松的模型（如 DeepSeek-V3、Qwen）\n")
-                    append("· 或在下方填自建中转地址，走免费通道兜底")
-                }
-            })
-        }
+        b.btnTestLlm.setOnClickListener { testLlm() }
+        b.btnTestSensitive.setOnClickListener { testSensitive() }
+        b.btnDiagnose.setOnClickListener { diagnose() }
+        b.btnTestGoogle.setOnClickListener { testFree("google") }
+        b.btnTestEdge.setOnClickListener { testFree("edge") }
+
+        b.btnSave.setOnClickListener { save() }
+        b.btnCheckUpdate.setOnClickListener { checkUpdate() }
     }
 
-    /** 构建当前表单对应的翻译配置 */
-    private fun buildCfg(): TranslateEngine.Config = TranslateEngine.Config(
-        llmApiUrl = binding.editApiUrl.text?.toString()?.trim() ?: "",
-        llmApiKey = binding.editApiKey.text?.toString()?.trim() ?: "",
-        llmModel = binding.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
-            ?: "deepseek-chat",
-        useLlm = true,
-        provider = selectedTranslateProvider,
-        relayUrl = binding.editRelay.text?.toString()?.trim() ?: ""
-    )
+    // ============================================================
+    // 选择器
+    // ============================================================
 
-    // ---------- 引擎选择器 ----------
-
-    private var selectedTranslateProvider = EngineCatalog.TranslateProvider.AUTO
-    private var selectedOcrProvider = EngineCatalog.OcrProvider.AUTO
-
-    private fun pickTranslateProvider() {
-        val items = EngineCatalog.TranslateProvider.entries
-        val labels = items.map { "${it.display}\n${it.desc}" }.toTypedArray()
-
+    private fun pickProvider() {
+        val items = LlmProviders.all
+        val labels = items.map { "${it.name}\n${it.note}" }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle(getString(com.mangavision.pro.R.string.label_translate_provider))
+            .setTitle(R.string.settings_provider)
             .setItems(labels) { _, which ->
-                selectedTranslateProvider = items[which]
-                updateTranslateProviderLabel(selectedTranslateProvider)
+                selectedProvider = items[which]
+                b.btnLlmProvider.text = selectedProvider.name
+                b.textProviderNote.text = selectedProvider.note
+                // 自动填充接口地址与默认模型
+                if (selectedProvider.endpoint.isNotBlank()) {
+                    b.editApiUrl.setText(selectedProvider.endpoint)
+                }
+                b.editModel.setText(selectedProvider.defaultModel)
+                prefs.providerId = selectedProvider.id
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun pickOcrProvider() {
+    private fun pickModel() {
+        val models = selectedProvider.models
+        if (models.isEmpty()) {
+            Toast.makeText(this, "该服务商无预设模型，请手动填写", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.llm_model)
+            .setItems(models.toTypedArray()) { _, which ->
+                b.editModel.setText(models[which])
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickTranslate() {
+        val items = EngineCatalog.TranslateProvider.entries
+        val labels = items.map { "${it.display}\n${it.desc}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.label_translate_provider)
+            .setItems(labels) { _, which ->
+                selectedTranslate = items[which]
+                updateTranslateLabel(selectedTranslate)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickOcr() {
         val items = EngineCatalog.OcrProvider.entries
         val labels = items.map {
             "${it.display}${if (it.offline) "  [离线]" else "  [在线]"}\n${it.desc}"
         }.toTypedArray()
-
         AlertDialog.Builder(this)
-            .setTitle(getString(com.mangavision.pro.R.string.settings_ocr))
+            .setTitle(R.string.settings_ocr)
             .setItems(labels) { _, which ->
-                selectedOcrProvider = items[which]
-                updateOcrProviderLabel(selectedOcrProvider)
+                selectedOcr = items[which]
+                updateOcrLabel(selectedOcr)
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun updateTranslateProviderLabel(p: EngineCatalog.TranslateProvider) {
-        selectedTranslateProvider = p
-        binding.btnTranslateProvider.text = p.display
-        binding.textTranslateDesc.text = p.desc
+    private fun updateTranslateLabel(p: EngineCatalog.TranslateProvider) {
+        selectedTranslate = p
+        b.btnTranslateProvider.text = p.display
+        b.textTranslateDesc.text = p.desc
     }
 
-    private fun updateOcrProviderLabel(p: EngineCatalog.OcrProvider) {
-        selectedOcrProvider = p
-        binding.btnOcrProvider.text = p.display
-        binding.textOcrDesc.text = p.desc
-        // 只有选了 OCR.space 才显示 Key 输入框
-        binding.layoutOcrKey.visibility =
+    private fun updateOcrLabel(p: EngineCatalog.OcrProvider) {
+        selectedOcr = p
+        b.btnOcrProvider.text = p.display
+        b.textOcrDesc.text = p.desc
+        b.layoutOcrKey.visibility =
             if (p == EngineCatalog.OcrProvider.OCRSPACE) View.VISIBLE else View.GONE
     }
 
+    // ============================================================
+    // 预设
+    // ============================================================
+
+    private fun applyPreset(a: AdvancedConfig) {
+        b.editWholeRetries.setText(a.wholePageRetries.toString())
+        b.editChunkRetries.setText(a.chunkRetries.toString())
+        b.editSingleRetries.setText(a.singleRetries.toString())
+        b.editConcurrency.setText(a.concurrency.toString())
+        b.editChunkSize.setText(a.chunkSize.toString())
+        b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
+        b.editReadTimeout.setText(a.readTimeoutSec.toString())
+        b.editTokensPerBlock.setText(a.tokensPerBlock.toString())
+        b.editMaxTokens.setText(a.maxTokensCeiling.toString())
+        b.editTemperature.setText(a.temperature.toString())
+        b.editBudgetMax.setText(a.budgetMaxMs.toString())
+        b.checkPreferWhole.isChecked = a.preferWholePage
+        b.checkBackoff.isChecked = a.backoffOnRateLimit
+        Toast.makeText(this, "已套用预设，点保存生效", Toast.LENGTH_SHORT).show()
+    }
+
+    // ============================================================
+    // 保存
+    // ============================================================
+
+    private fun intOf(edit: android.widget.EditText, def: Int): Int =
+        edit.text?.toString()?.trim()?.toIntOrNull() ?: def
+
+    private fun longOf(edit: android.widget.EditText, def: Long): Long =
+        edit.text?.toString()?.trim()?.toLongOrNull() ?: def
+
+    private fun floatOf(edit: android.widget.EditText, def: Float): Float =
+        edit.text?.toString()?.trim()?.toFloatOrNull() ?: def
+
     private fun save() {
-        prefs.llmUrl = binding.editApiUrl.text?.toString()?.trim() ?: ""
-        prefs.llmKey = binding.editApiKey.text?.toString()?.trim() ?: ""
-        prefs.llmModel = binding.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
-            ?: "deepseek-chat"
-        prefs.verticalOutput = binding.checkVertical.isChecked
-        prefs.translateSfx = binding.checkSfx.isChecked
-        prefs.translateProviderId = selectedTranslateProvider.id
-        prefs.ocrProviderId = selectedOcrProvider.id
-        prefs.ocrSpaceKey = binding.editOcrKey.text?.toString()?.trim() ?: ""
-        prefs.relayUrl = binding.editRelay.text?.toString()?.trim() ?: ""
-        Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+        val d = AdvancedConfig.DEFAULT
+        val adv = AdvancedConfig(
+            wholePageRetries = intOf(b.editWholeRetries, d.wholePageRetries),
+            chunkRetries = intOf(b.editChunkRetries, d.chunkRetries),
+            singleRetries = intOf(b.editSingleRetries, d.singleRetries),
+            concurrency = intOf(b.editConcurrency, d.concurrency),
+            chunkSize = intOf(b.editChunkSize, d.chunkSize),
+            connectTimeoutSec = intOf(b.editConnectTimeout, d.connectTimeoutSec),
+            readTimeoutSec = intOf(b.editReadTimeout, d.readTimeoutSec),
+            tokensPerBlock = intOf(b.editTokensPerBlock, d.tokensPerBlock),
+            maxTokensCeiling = intOf(b.editMaxTokens, d.maxTokensCeiling),
+            temperature = floatOf(b.editTemperature, d.temperature.toFloat()).toDouble(),
+            budgetMaxMs = longOf(b.editBudgetMax, d.budgetMaxMs),
+            preferWholePage = b.checkPreferWhole.isChecked,
+            backoffOnRateLimit = b.checkBackoff.isChecked,
+            verticalOutput = b.checkVertical.isChecked,
+            translateSfx = b.checkSfx.isChecked,
+            minFontSize = floatOf(b.editMinFont, d.minFontSize),
+            maxFontSize = floatOf(b.editMaxFont, d.maxFontSize),
+            textPadding = floatOf(b.editPadding, d.textPadding)
+        )
+
+        prefs.providerId = selectedProvider.id
+        prefs.llmUrl = b.editApiUrl.text?.toString()?.trim() ?: ""
+        prefs.llmKey = b.editApiKey.text?.toString()?.trim() ?: ""
+        prefs.llmModel = b.editModel.text?.toString()?.trim()?.ifBlank { selectedProvider.defaultModel }
+            ?: selectedProvider.defaultModel
+        prefs.translateProviderId = selectedTranslate.id
+        prefs.ocrProviderId = selectedOcr.id
+        prefs.relayUrl = b.editRelay.text?.toString()?.trim() ?: ""
+        prefs.ocrSpaceKey = b.editOcrKey.text?.toString()?.trim() ?: ""
+        prefs.saveAdvanced(adv)
+
+        Toast.makeText(this, "已保存（参数已钳制到安全范围）", Toast.LENGTH_SHORT).show()
         finish()
     }
 
-    // ---------- 连通性测试 ----------
+    // ============================================================
+    // 测试
+    // ============================================================
+
+    private fun buildCfg(): TranslateEngine.Config = TranslateEngine.Config(
+        llmApiUrl = b.editApiUrl.text?.toString()?.trim() ?: "",
+        llmApiKey = b.editApiKey.text?.toString()?.trim() ?: "",
+        llmModel = b.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
+            ?: "deepseek-chat",
+        useLlm = true,
+        provider = selectedTranslate,
+        relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
+        adv = prefs.advanced()
+    )
 
     private fun showResult(text: String) {
-        binding.textTestResult.visibility = View.VISIBLE
-        binding.textTestResult.text = text
+        b.textTestResult.visibility = View.VISIBLE
+        b.textTestResult.text = text
     }
 
     private fun testLlm() {
         val cfg = buildCfg()
-
-        binding.btnTestLlm.isEnabled = false
-        binding.btnTestLlm.text = getString(com.mangavision.pro.R.string.testing)
-        showResult("正在连接 AI 大模型…\n接口：${cfg.llmApiUrl.ifBlank { "（未填写）" }}\n模型：${cfg.llmModel}")
-
+        b.btnTestLlm.isEnabled = false
+        b.btnTestLlm.text = getString(R.string.testing)
+        showResult("正在连接…\n${cfg.llmApiUrl.ifBlank { "（未填写地址）" }}")
         lifecycleScope.launch {
-            val engine = TranslateEngine()
-            val r = withContext(Dispatchers.IO) { engine.probeLlm(cfg) }
-            binding.btnTestLlm.isEnabled = true
-            binding.btnTestLlm.text = getString(com.mangavision.pro.R.string.btn_test_llm)
-
+            val r = withContext(Dispatchers.IO) { TranslateEngine().probeLlm(cfg) }
+            b.btnTestLlm.isEnabled = true
+            b.btnTestLlm.text = getString(R.string.btn_test_llm)
             showResult(buildString {
                 append(if (r.success) "✅ " else "❌ ")
-                append(r.engine)
-                append("  ")
-                append("${r.latencyMs}ms")
-                append("\n")
-                if (r.success) {
-                    append("返回内容：")
-                    append(r.sample)
-                    append("\n\n提示：可点下方『测试敏感词』验证审核强度")
-                } else {
-                    append("失败原因：")
-                    append(r.error)
-                    append("\n\n常见排查：\n")
-                    append("· 接口地址是否以 /v1/chat/completions 结尾\n")
-                    append("· API Key 是否有效／余额是否充足\n")
-                    append("· 该渠道是否支持你填的模型名")
-                }
+                append(r.engine).append("  ").append("${r.latencyMs}ms\n")
+                if (r.success) append("返回：").append(r.sample)
+                else append("原因：").append(r.error)
             })
         }
     }
 
-    private fun testFree(which: String) {
-        val btn = if (which == "google") binding.btnTestGoogle else binding.btnTestEdge
-        val name = if (which == "google") "Google 免费" else "Edge 免费"
-        btn.isEnabled = false
-        showResult("正在测试 $name …")
+    private fun testSensitive() {
+        val cfg = buildCfg()
+        b.btnTestSensitive.isEnabled = false
+        showResult("敏感词测试中…")
+        lifecycleScope.launch {
+            val r = withContext(Dispatchers.IO) { TranslateEngine().probeSensitive(cfg) }
+            b.btnTestSensitive.isEnabled = true
+            showResult(buildString {
+                append(if (r.success) "✅ 可翻译敏感内容\n" else "❌ 被拒答\n")
+                append("耗时 ").append(r.latencyMs).append("ms\n")
+                append(if (r.success) r.sample else r.error)
+            })
+        }
+    }
 
+    private fun diagnose() {
+        val cfg = buildCfg()
+        b.btnDiagnose.isEnabled = false
+        showResult("诊断中，约 10~30 秒…")
+        lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) { TranslateEngine().diagnose(cfg) }
+            b.btnDiagnose.isEnabled = true
+            showResult(report)
+        }
+    }
+
+    private fun testFree(which: String) {
+        showResult("测试中…")
         lifecycleScope.launch {
             val engine = TranslateEngine()
             val r = withContext(Dispatchers.IO) {
                 if (which == "google") engine.probeGoogle() else engine.probeEdge()
             }
-            btn.isEnabled = true
-
             showResult(buildString {
                 append(if (r.success) "✅ " else "❌ ")
-                append(r.engine)
-                append("  ")
-                append("${r.latencyMs}ms")
-                append("\n")
-                if (r.success) {
-                    append("返回内容：")
-                    append(r.sample)
-                } else {
-                    append("失败原因：")
-                    append(r.error)
-                    append("\n\n提示：不通的通道会在翻译时自动熔断，不会拖慢速度。")
-                }
+                append(r.engine).append("  ").append(r.latencyMs).append("ms\n")
+                append(if (r.success) r.sample else r.error)
             })
         }
     }
 
-    // ---------- 更新 ----------
-
     private fun checkUpdate() {
-        binding.btnCheckUpdate.isEnabled = false
-        binding.btnCheckUpdate.text = getString(com.mangavision.pro.R.string.update_checking)
-
+        b.btnCheckUpdate.isEnabled = false
+        b.btnCheckUpdate.text = getString(R.string.update_checking)
         lifecycleScope.launch {
             val info = UpdateChecker.check(BuildConfig.VERSION_NAME)
-            binding.btnCheckUpdate.isEnabled = true
-            binding.btnCheckUpdate.text = getString(com.mangavision.pro.R.string.btn_check_update)
-
+            b.btnCheckUpdate.isEnabled = true
+            b.btnCheckUpdate.text = getString(R.string.btn_check_update)
             if (info == null) {
-                Toast.makeText(
-                    this@SettingsActivity,
-                    "已是最新版本 v${BuildConfig.VERSION_NAME}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Toast.makeText(this@SettingsActivity, "已是最新 v${BuildConfig.VERSION_NAME}",
+                    Toast.LENGTH_SHORT).show()
                 return@launch
             }
-
-            val sizeText = if (info.sizeBytes > 0)
-                "（${"%.1f".format(info.sizeBytes / 1024f / 1024f)} MB）" else ""
-
             AlertDialog.Builder(this@SettingsActivity)
-                .setTitle("发现新版本 v${info.versionName} $sizeText")
-                .setMessage(info.notes.take(600).ifBlank { "包含功能优化与问题修复" })
+                .setTitle("发现新版本 v${info.versionName}")
+                .setMessage(info.notes.take(500).ifBlank { "包含优化与修复" })
                 .setPositiveButton("立即更新") { _, _ ->
-                    startMultiSourceDownload(info)
+                    val id = UpdateChecker.download(this@SettingsActivity, info)
+                    Toast.makeText(
+                        this@SettingsActivity,
+                        if (id != null) "已开始下载，见通知栏" else "下载启动失败",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
                 .setNegativeButton("稍后", null)
                 .show()
-        }
-    }
-
-    /**
-     * 多源下载：国内 Gitee 镜像优先，GitHub 兜底，失败自动换源。
-     */
-    private fun startMultiSourceDownload(info: UpdateChecker.ReleaseInfo) {
-        val fileName = "MangaVisionPro-${info.versionName}.apk"
-        binding.btnCheckUpdate.isEnabled = false
-        binding.btnCheckUpdate.text = "下载中 0%"
-        showResult("正在下载 v${info.versionName}\n自动尝试多个源，哪个通用哪个…")
-
-        lifecycleScope.launch {
-            val result = ApkDownloader.download(
-                context = this@SettingsActivity,
-                version = info.versionName,
-                fileName = fileName
-            ) { done, total, sourceName ->
-                val pct = if (total > 0) (done * 100 / total).toInt() else 0
-                runOnUiThread {
-                    binding.btnCheckUpdate.text = "下载中 $pct%"
-                    showResult(
-                        "正在下载 v${info.versionName}\n" +
-                            "源：$sourceName\n" +
-                            "进度：${"%.1f".format(done / 1024f / 1024f)}" +
-                            " / ${"%.1f".format(total / 1024f / 1024f)} MB ($pct%)"
-                    )
-                }
-            }
-
-            binding.btnCheckUpdate.isEnabled = true
-            binding.btnCheckUpdate.text = getString(com.mangavision.pro.R.string.btn_check_update)
-
-            when (result) {
-                is ApkDownloader.Result.Success -> {
-                    showResult("✅ 下载完成\n源：${result.sourceName}\n已通过 APK 完整性校验")
-                    AlertDialog.Builder(this@SettingsActivity)
-                        .setTitle("下载完成")
-                        .setMessage("已通过完整性校验，是否立即安装？")
-                        .setPositiveButton("安装") { _, _ ->
-                            ApkDownloader.install(this@SettingsActivity, result.file)
-                        }
-                        .setNegativeButton("稍后", null)
-                        .show()
-                }
-                is ApkDownloader.Result.Failure -> {
-                    showResult(
-                        "❌ ${result.message}\n已尝试：${result.triedSources.joinToString("、")}\n\n" +
-                            "建议：\n" +
-                            "· 切换 Wi-Fi / 移动网络后重试\n" +
-                            "· 或点下方「用浏览器打开」手动下载"
-                    )
-                    AlertDialog.Builder(this@SettingsActivity)
-                        .setTitle("自动下载失败")
-                        .setMessage("所有下载源均失败，是否用浏览器直接打开下载页？")
-                        .setPositiveButton("用浏览器打开") { _, _ ->
-                            try {
-                                startActivity(
-                                    android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(info.apkUrl)
-                                    )
-                                )
-                            } catch (_: Exception) {
-                                Toast.makeText(
-                                    this@SettingsActivity,
-                                    "无法打开浏览器",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                        .setNegativeButton("取消", null)
-                        .show()
-                }
-            }
         }
     }
 }
