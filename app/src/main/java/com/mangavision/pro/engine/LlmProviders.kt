@@ -23,9 +23,37 @@ object LlmProviders {
         /** 是否需要 API Key（本地 Ollama 不需要） */
         val needsKey: Boolean = true,
         /** 一句话说明 */
-        val note: String = ""
+        val note: String = "",
+        /** 是否用户自定义（可删除） */
+        val custom: Boolean = false
     ) {
         val defaultModel: String get() = models.firstOrNull() ?: ""
+
+        fun toJson(): JSONObject = JSONObject().apply {
+            put("id", id)
+            put("name", name)
+            put("endpoint", endpoint)
+            put("models", JSONArray().apply { models.forEach { put(it) } })
+            put("needsKey", needsKey)
+            put("note", note)
+        }
+
+        companion object {
+            fun fromJson(o: JSONObject): Provider {
+                val arr = o.optJSONArray("models")
+                val models = if (arr == null) emptyList()
+                else (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() }
+                return Provider(
+                    id = o.optString("id", "custom"),
+                    name = o.optString("name", "自定义"),
+                    endpoint = o.optString("endpoint", ""),
+                    models = models,
+                    needsKey = o.optBoolean("needsKey", true),
+                    note = o.optString("note", "用户自定义，兼容 OpenAI"),
+                    custom = true
+                )
+            }
+        }
     }
 
     /**

@@ -3,17 +3,16 @@ package com.mangavision.pro.ui
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
-import com.mangavision.pro.R
 import com.mangavision.pro.BuildConfig
+import com.mangavision.pro.R
 import com.mangavision.pro.databinding.ActivitySettingsBinding
-import com.mangavision.pro.engine.ApiAccount
 import com.mangavision.pro.engine.AdvancedConfig
+import com.mangavision.pro.engine.ApiAccount
 import com.mangavision.pro.engine.EngineCatalog
 import com.mangavision.pro.engine.LlmProviders
 import com.mangavision.pro.engine.RotationPolicy
@@ -24,14 +23,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * 设置页。
+ *
+ * 设计原则（v4.5.0 重构）：
+ * - **账户列表是唯一数据源**，不再有「顶部单份表单 + 账户列表」两套并存
+ * - 每个账户独立保存 服务商/地址/Key/模型
+ * - 服务商支持自定义增删
+ * - 接口地址自动补 /chat/completions 后缀
+ */
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var b: ActivitySettingsBinding
     private lateinit var prefs: Prefs
 
+    /** 内存账户列表，点保存才落盘 */
+    private val accountList = mutableListOf<ApiAccount>()
+    private var rotation = RotationPolicy.ROUND_ROBIN
+
     private var selectedTranslate = EngineCatalog.TranslateProvider.AUTO
     private var selectedOcr = EngineCatalog.OcrProvider.AUTO
-    private var selectedProvider = LlmProviders.byId("deepseek")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +51,6 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(b.root)
         prefs = Prefs(this)
 
-                // 状态栏 inset 加到固定顶栏
         ViewCompat.setOnApplyWindowInsetsListener(b.settingsHeader) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
@@ -48,26 +58,18 @@ class SettingsActivity : AppCompatActivity() {
             v.setPadding(v.paddingLeft, bars.top + 10, v.paddingRight, v.paddingBottom)
             insets
         }
-        // 导航栏 inset 加到 ScrollView 底部 padding
         ViewCompat.setOnApplyWindowInsetsListener(b.scrollRoot) { v, insets ->
             val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
             v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom)
             insets
         }
 
-        // 崩溃兜底：设置页任何初始化异常都不应让用户直接闪退，
-        // 而是把错误显示出来，便于定位（v4.4.0 递归闪退教训）。
         try {
             loadAll()
         } catch (e: Throwable) {
-            val sw = java.io.StringWriter()
-            e.printStackTrace(java.io.PrintWriter(sw))
             android.util.Log.e("SettingsActivity", "loadAll failed", e)
             Toast.makeText(this, "初始化异常：${e.message}", Toast.LENGTH_LONG).show()
-            b.textTestResult.visibility = View.VISIBLE
-            b.textTestResult.text = "设置页初始化失败：\n${sw.toString().take(900)}"
         }
-
         try {
             wireEvents()
         } catch (e: Throwable) {
@@ -80,13 +82,10 @@ class SettingsActivity : AppCompatActivity() {
     // ============================================================
 
     private fun loadAll() {
-        // 模型
-        selectedProvider = prefs.llmProvider
-        b.btnLlmProvider.text = selectedProvider.name
-        b.textProviderNote.text = selectedProvider.note
-        b.editApiUrl.setText(prefs.llmUrl.ifBlank { selectedProvider.endpoint })
-        b.editApiKey.setText(prefs.llmKey)
-        b.editModel.setText(prefs.llmModel.ifBlank { selectedProvider.defaultModel })
+        // 账户（唯一数据源）
+        accountList.clear()
+        accountList.addAll(prefs.accounts())
+        rotation = prefs.rotationPolicy
 
         // 翻译 / OCR
         selectedTranslate = prefs.translateProvider
@@ -121,61 +120,14 @@ class SettingsActivity : AppCompatActivity() {
 
         b.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
 
-        // 多账户
-        loadAccounts()
         b.btnRotation.text = rotation.display
         b.textRotationDesc.text = rotation.desc
-    }
-
-    /** 快捷跳转：滚动到指定卡片 */
-    private fun scrollTo(tag: String) {
-        val target = when (tag) {
-            "cardModel" -> b.cardModel
-            "cardTranslate" -> b.cardTranslate
-            "cardOcr" -> b.cardOcr
-            "cardAdvanced" -> b.cardAdvanced
-            "cardAppearance" -> b.cardAppearance
-            "cardAbout" -> b.cardAbout
-            else -> return
-        }
-        // 让目标卡片停在顶栏下方
-        b.scrollRoot.post {
-            b.scrollRoot.smoothScrollTo(0, target.top - b.settingsHeader.height)
-        }
-    }
-
-    // ============================================================
-    // 多 API 账户管理
-    // ============================================================
-
-    /** 内存中的账户列表，保存时写回 Prefs */
-    private val accountList = mutableListOf<ApiAccount>()
-    private var rotation = RotationPolicy.ROUND_ROBIN
-
-    private fun loadAccounts() {
-        accountList.clear()
-        accountList.addAll(prefs.accounts())
-        // 若一个都没有，用当前表单内容建一个，保证至少能工作
-        if (accountList.isEmpty()) {
-            val url = b.editApiUrl.text?.toString()?.trim().orEmpty()
-            val key = b.editApiKey.text?.toString()?.trim().orEmpty()
-            val model = b.editModel.text?.toString()?.trim().orEmpty()
-            if (url.isNotBlank() || key.isNotBlank()) {
-                accountList.add(
-                    ApiAccount(
-                        id = newAccountId(),
-                        providerId = selectedProvider.id,
-                        name = selectedProvider.name,
-                        endpoint = url,
-                        apiKey = key,
-                        model = model
-                    )
-                )
-            }
-        }
-        rotation = prefs.rotationPolicy
         renderAccounts()
     }
+
+    // ============================================================
+    // 账户列表（唯一数据源）
+    // ============================================================
 
     private fun newAccountId(): String =
         "acc_" + System.currentTimeMillis() + "_" + (1000..9999).random()
@@ -186,10 +138,12 @@ class SettingsActivity : AppCompatActivity() {
 
         if (accountList.isEmpty()) {
             val tv = android.widget.TextView(this).apply {
-                text = "还没有账户，点下方「添加账户」"
+                text = "还没有账户。点下面「＋ 添加账户」开始配置。"
                 textSize = 12f
-                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.text_hint))
-                setPadding(0, 12, 0, 12)
+                setTextColor(
+                    androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.text_hint)
+                )
+                setPadding(0, 14, 0, 14)
             }
             b.containerAccounts.addView(tv)
             return
@@ -199,15 +153,16 @@ class SettingsActivity : AppCompatActivity() {
             val item = com.mangavision.pro.databinding.ItemAccountBinding.inflate(
                 layoutInflater, b.containerAccounts, false
             )
+            val provider = prefs.allProviders().firstOrNull { it.id == acc.providerId }
             item.textAccIcon.text = iconForProvider(acc.providerId)
             item.textAccName.text = acc.label
-            item.textAccModel.text = "${acc.endpoint.take(46)}${if (acc.endpoint.length > 46) "…" else ""}"
+            // 显示规范化后的真实请求地址，让用户看到后缀是自动补上的
+            item.textAccModel.text = "${acc.model} · ${acc.resolvedEndpoint}"
             item.checkAccEnabled.isChecked = acc.enabled
             item.checkAccEnabled.setOnCheckedChangeListener { _, checked ->
                 accountList[index] = acc.copy(enabled = checked)
                 prefs.saveAccounts(accountList)
             }
-            // 点击整行进入编辑
             item.root.setOnClickListener { editAccountDialog(index) }
             item.btnAccDelete.setOnClickListener {
                 androidx.appcompat.app.AlertDialog.Builder(this)
@@ -225,47 +180,58 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** 新增/编辑账户弹窗 */
+    /** 添加/编辑账户 */
     private fun editAccountDialog(index: Int?) {
         val isNew = index == null
-        val init = if (isNew) ApiAccount(
-            id = newAccountId(),
-            providerId = selectedProvider.id,
-            name = "",
-            endpoint = selectedProvider.endpoint,
-            apiKey = "",
-            model = selectedProvider.defaultModel
-        ) else accountList[index!!]
+        val allProviders = prefs.allProviders()
+        val init = if (isNew) {
+            val p = allProviders.firstOrNull { it.id == "deepseek" } ?: allProviders.first()
+            ApiAccount(
+                id = newAccountId(),
+                providerId = p.id,
+                name = "",
+                endpoint = p.endpoint,
+                apiKey = "",
+                model = p.defaultModel
+            )
+        } else accountList[index!!]
 
-        var workingProvider = LlmProviders.byId(init.providerId)
+        var workingProvider = allProviders.firstOrNull { it.id == init.providerId }
+            ?: allProviders.first()
 
         val binding = com.mangavision.pro.databinding.DialogAccountBinding.inflate(layoutInflater)
-        binding.btnDlgProvider.text = workingProvider.name
+        binding.btnDlgProvider.text = "${workingProvider.name}${if (workingProvider.custom) "（自定义）" else ""}"
         binding.editDlgName.setText(init.name)
         binding.editDlgEndpoint.setText(init.endpoint)
         binding.editDlgKey.setText(init.apiKey)
         binding.editDlgModel.setText(init.model)
 
+        // 协议说明
+        binding.textProtocol.text = "协议：兼容 OpenAI  ·  地址会自动补全 /chat/completions"
+
         binding.btnDlgProvider.setOnClickListener {
-            val items = LlmProviders.all
+            val list = prefs.allProviders()
             PickerSheet.show(
                 context = this,
                 title = "选择服务商",
-                items = items.map {
-                    PickerSheet.Item(it.id, it.name, it.note, icon = iconForProvider(it.id))
+                subtitle = "共 ${list.size} 家（含你自定义的）",
+                items = list.map {
+                    PickerSheet.Item(
+                        it.id,
+                        it.name + if (it.custom) "（自定义）" else "",
+                        it.note,
+                        icon = iconForProvider(it.id)
+                    )
                 },
                 selectedId = workingProvider.id
             ) { picked ->
-                workingProvider = LlmProviders.byId(picked.id)
-                binding.btnDlgProvider.text = workingProvider.name
-                // 该服务商独立保存：如果已有该服务商的账户，自动带出其地址
-                val existing = accountList.firstOrNull { it.providerId == workingProvider.id }
+                workingProvider = prefs.allProviders().first { it.id == picked.id }
+                binding.btnDlgProvider.text =
+                    "${workingProvider.name}${if (workingProvider.custom) "（自定义）" else ""}"
                 binding.editDlgEndpoint.setText(
-                    existing?.endpoint ?: workingProvider.endpoint
+                    workingProvider.endpoint.ifBlank { "https://" }
                 )
-                binding.editDlgModel.setText(
-                    existing?.model ?: workingProvider.defaultModel
-                )
+                binding.editDlgModel.setText(workingProvider.defaultModel)
             }
         }
 
@@ -289,21 +255,93 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle(if (isNew) "添加账户" else "编辑账户")
             .setView(binding.root)
             .setPositiveButton("保存") { _, _ ->
+                val rawEndpoint = binding.editDlgEndpoint.text?.toString()?.trim().orEmpty()
                 val acc = init.copy(
                     providerId = workingProvider.id,
                     name = binding.editDlgName.text?.toString()?.trim().orEmpty(),
-                    endpoint = binding.editDlgEndpoint.text?.toString()?.trim().orEmpty(),
+                    endpoint = rawEndpoint,
                     apiKey = binding.editDlgKey.text?.toString()?.trim().orEmpty(),
                     model = binding.editDlgModel.text?.toString()?.trim().orEmpty()
                 )
-                if (acc.endpoint.isBlank() || acc.apiKey.isBlank() || acc.model.isBlank()) {
-                    Toast.makeText(this, "地址/Key/模型 都必填", Toast.LENGTH_SHORT).show()
+                if (acc.endpoint.isBlank() || acc.model.isBlank()) {
+                    Toast.makeText(this, "地址和模型名必填", Toast.LENGTH_SHORT).show()
                     return@setPositiveButton
                 }
-                if (isNew) accountList.add(acc) else accountList[index!!] = acc
+                if (workingProvider.needsKey && acc.apiKey.isBlank()) {
+                    Toast.makeText(this, "该服务商需要 API Key", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                // 回写补全后的完整地址，避免每次请求都算
+                val normalized = acc.copy(endpoint = acc.resolvedEndpoint)
+                if (isNew) accountList.add(normalized) else accountList[index!!] = normalized
                 prefs.saveAccounts(accountList)
                 renderAccounts()
                 Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 管理自定义服务商（增删） */
+    private fun manageProviders() {
+        val custom = prefs.customProviders()
+        val names = custom.map { it.name }.toTypedArray()
+        val opts = if (names.isEmpty()) {
+            arrayOf("＋ 新建自定义服务商")
+        } else {
+            names + "＋ 新建自定义服务商"
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("管理服务商")
+            .setItems(opts) { _, which ->
+                if (which == opts.size - 1) {
+                    addCustomProviderDialog()
+                } else {
+                    // 删除该自定义服务商
+                    val p = custom[which]
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("删除服务商「${p.name}」")
+                        .setMessage("删除后，使用该服务商的账户需要重新选择服务商。")
+                        .setPositiveButton("删除") { _, _ ->
+                            prefs.saveCustomProviders(custom.filterNot { it.id == p.id })
+                            Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
+    /** 新建自定义服务商 */
+    private fun addCustomProviderDialog() {
+        val binding = com.mangavision.pro.databinding.DialogProviderBinding.inflate(layoutInflater)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("新建自定义服务商")
+            .setMessage("任何兼容 OpenAI 协议的中转站都可以")
+            .setView(binding.root)
+            .setPositiveButton("保存") { _, _ ->
+                val name = binding.editProvName.text?.toString()?.trim().orEmpty()
+                val url = binding.editProvUrl.text?.toString()?.trim().orEmpty()
+                val models = binding.editProvModels.text?.toString()?.trim().orEmpty()
+                if (name.isBlank() || url.isBlank()) {
+                    Toast.makeText(this, "名称和地址必填", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val list = prefs.customProviders().toMutableList()
+                list.add(
+                    LlmProviders.Provider(
+                        id = "custom_" + System.currentTimeMillis(),
+                        name = name,
+                        endpoint = ApiAccount.normalizeEndpoint(url),
+                        models = models.split(",", "，").map { it.trim() }.filter { it.isNotBlank() },
+                        note = "用户自定义 · 兼容 OpenAI",
+                        custom = true
+                    )
+                )
+                prefs.saveCustomProviders(list)
+                Toast.makeText(this, "已添加，可在「添加账户」里选择", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("取消", null)
             .show()
@@ -320,9 +358,40 @@ class SettingsActivity : AppCompatActivity() {
             selectedId = rotation.id
         ) { picked ->
             rotation = RotationPolicy.byId(picked.id)
-            prefs.rotationPolicyId = rotation.id
             b.btnRotation.text = rotation.display
             b.textRotationDesc.text = rotation.desc
+        }
+    }
+
+    // ============================================================
+    // 图标
+    // ============================================================
+
+    private fun iconForProvider(id: String): String = when {
+        id.startsWith("custom") -> "🔧"
+        else -> when (id) {
+            "deepseek" -> "🐋"
+            "siliconflow" -> "🌊"
+            "qwen" -> "☁️"
+            "moonshot" -> "🌙"
+            "zhipu" -> "🧠"
+            "doubao" -> "🫘"
+            "baichuan" -> "🏔️"
+            "minimax" -> "🎯"
+            "openai" -> "🤖"
+            "anthropic" -> "🎭"
+            "gemini" -> "✨"
+            "xai" -> "🚀"
+            "mistral" -> "🌬️"
+            "groq" -> "⚡"
+            "openrouter" -> "🔀"
+            "together" -> "🤝"
+            "fireworks" -> "🎆"
+            "deepinfra" -> "🏗️"
+            "perplexity" -> "🔎"
+            "ollama" -> "🦙"
+            "lmstudio" -> "💻"
+            else -> "🔧"
         }
     }
 
@@ -332,31 +401,43 @@ class SettingsActivity : AppCompatActivity() {
         RotationPolicy.FASTEST -> "⚡"
     }
 
+    private fun iconForTranslate(p: EngineCatalog.TranslateProvider): String = when (p) {
+        EngineCatalog.TranslateProvider.AUTO -> "🔄"
+        EngineCatalog.TranslateProvider.LLM_ONLY -> "🤖"
+        EngineCatalog.TranslateProvider.GOOGLE_ONLY -> "🌐"
+        EngineCatalog.TranslateProvider.EDGE_ONLY -> "🪟"
+        EngineCatalog.TranslateProvider.OFFLINE -> "📴"
+    }
+
+    private fun iconForOcr(p: EngineCatalog.OcrProvider): String = when (p) {
+        EngineCatalog.OcrProvider.AUTO -> "🎯"
+        EngineCatalog.OcrProvider.MLKIT_CHINESE -> "🀄"
+        EngineCatalog.OcrProvider.MLKIT_JAPANESE -> "🗾"
+        EngineCatalog.OcrProvider.MLKIT_KOREAN -> "🇰🇷"
+        EngineCatalog.OcrProvider.MLKIT_LATIN -> "🔤"
+        EngineCatalog.OcrProvider.OCRSPACE -> "☁️"
+        EngineCatalog.OcrProvider.HYBRID -> "🧬"
+    }
+
+    // ============================================================
+    // 事件
+    // ============================================================
+
     private fun wireEvents() {
         b.btnBack.setOnClickListener { finish() }
-
         b.btnSaveTop.setOnClickListener { save() }
-
         b.chipModel.setOnClickListener { scrollTo("cardModel") }
-
         b.chipTranslate.setOnClickListener { scrollTo("cardTranslate") }
-
         b.chipOcr.setOnClickListener { scrollTo("cardOcr") }
-
         b.chipAdvanced.setOnClickListener { scrollTo("cardAdvanced") }
-
         b.chipAppearance.setOnClickListener { scrollTo("cardAppearance") }
-
         b.chipAbout.setOnClickListener { scrollTo("cardAbout") }
 
-        b.btnLlmProvider.setOnClickListener { pickProvider() }
-
-
         b.btnAddAccount.setOnClickListener { editAccountDialog(null) }
-
-
         b.btnRotation.setOnClickListener { pickRotation() }
-        b.btnModelPick.setOnClickListener { pickModel() }
+        b.btnManageProviders.setOnClickListener { manageProviders() }
+        b.btnTestLlm.setOnClickListener { testAllAccounts() }
+
         b.btnTranslateProvider.setOnClickListener { pickTranslate() }
         b.btnOcrProvider.setOnClickListener { pickOcr() }
 
@@ -364,7 +445,6 @@ class SettingsActivity : AppCompatActivity() {
         b.btnPresetFast.setOnClickListener { applyPreset(AdvancedConfig.FAST) }
         b.btnPresetSafe.setOnClickListener { applyPreset(AdvancedConfig.SAFE) }
 
-        b.btnTestLlm.setOnClickListener { testLlm() }
         b.btnTestSensitive.setOnClickListener { testSensitive() }
         b.btnDiagnose.setOnClickListener { diagnose() }
         b.btnTestGoogle.setOnClickListener { testFree("google") }
@@ -374,72 +454,18 @@ class SettingsActivity : AppCompatActivity() {
         b.btnCheckUpdate.setOnClickListener { checkUpdate() }
     }
 
-    // ============================================================
-    // 选择器
-    // ============================================================
-
-    private fun pickProvider() {
-        val items = LlmProviders.all.map {
-            PickerSheet.Item(it.id, it.name, it.note, icon = iconForProvider(it.id))
+    private fun scrollTo(tag: String) {
+        val target = when (tag) {
+            "cardModel" -> b.cardModel
+            "cardTranslate" -> b.cardTranslate
+            "cardOcr" -> b.cardOcr
+            "cardAdvanced" -> b.cardAdvanced
+            "cardAppearance" -> b.cardAppearance
+            "cardAbout" -> b.cardAbout
+            else -> return
         }
-        PickerSheet.show(
-            context = this,
-            title = "选择大模型服务商",
-            subtitle = "共 ${items.size} 家，选好后自动填接口地址",
-            items = items,
-            selectedId = selectedProvider.id
-        ) { picked ->
-            selectedProvider = LlmProviders.byId(picked.id)
-            b.btnLlmProvider.text = selectedProvider.name
-            b.textProviderNote.text = selectedProvider.note
-            if (selectedProvider.endpoint.isNotBlank()) {
-                b.editApiUrl.setText(selectedProvider.endpoint)
-            }
-            b.editModel.setText(selectedProvider.defaultModel)
-            prefs.providerId = selectedProvider.id
-        }
-    }
-
-    /** 给每个服务商一个辨识度高的图标 */
-    private fun iconForProvider(id: String): String = when (id) {
-        "deepseek" -> "🐋"
-        "siliconflow" -> "🌊"
-        "qwen" -> "☁️"
-        "moonshot" -> "🌙"
-        "zhipu" -> "🧠"
-        "doubao" -> "🫘"
-        "baichuan" -> "🏔️"
-        "minimax" -> "🎯"
-        "openai" -> "🤖"
-        "anthropic" -> "🎭"
-        "gemini" -> "✨"
-        "xai" -> "🚀"
-        "mistral" -> "🌬️"
-        "groq" -> "⚡"
-        "openrouter" -> "🔀"
-        "together" -> "🤝"
-        "fireworks" -> "🎆"
-        "deepinfra" -> "🏗️"
-        "perplexity" -> "🔎"
-        "ollama" -> "🦙"
-        "lmstudio" -> "💻"
-        else -> "🔧"
-    }
-
-    private fun pickModel() {
-        val models = selectedProvider.models
-        if (models.isEmpty()) {
-            Toast.makeText(this, "该服务商无预设模型，请手动填写", Toast.LENGTH_SHORT).show()
-            return
-        }
-        PickerSheet.show(
-            context = this,
-            title = "选择模型",
-            subtitle = selectedProvider.name,
-            items = models.map { PickerSheet.Item(it, it, "", icon = "🧩") },
-            selectedId = b.editModel.text?.toString()?.trim()
-        ) { picked ->
-            b.editModel.setText(picked.id)
+        b.scrollRoot.post {
+            b.scrollRoot.smoothScrollTo(0, target.top - b.settingsHeader.height)
         }
     }
 
@@ -454,17 +480,8 @@ class SettingsActivity : AppCompatActivity() {
             },
             selectedId = selectedTranslate.id
         ) { picked ->
-            val p = items.first { it.id == picked.id }
-            updateTranslateLabel(p)
+            updateTranslateLabel(items.first { it.id == picked.id })
         }
-    }
-
-    private fun iconForTranslate(p: EngineCatalog.TranslateProvider): String = when (p) {
-        EngineCatalog.TranslateProvider.AUTO -> "🔄"
-        EngineCatalog.TranslateProvider.LLM_ONLY -> "🤖"
-        EngineCatalog.TranslateProvider.GOOGLE_ONLY -> "🌐"
-        EngineCatalog.TranslateProvider.EDGE_ONLY -> "🪟"
-        EngineCatalog.TranslateProvider.OFFLINE -> "📴"
     }
 
     private fun pickOcr() {
@@ -483,19 +500,8 @@ class SettingsActivity : AppCompatActivity() {
             },
             selectedId = selectedOcr.id
         ) { picked ->
-            val p = items.first { it.id == picked.id }
-            updateOcrLabel(p)
+            updateOcrLabel(items.first { it.id == picked.id })
         }
-    }
-
-    private fun iconForOcr(p: EngineCatalog.OcrProvider): String = when (p) {
-        EngineCatalog.OcrProvider.AUTO -> "🎯"
-        EngineCatalog.OcrProvider.MLKIT_CHINESE -> "🀄"
-        EngineCatalog.OcrProvider.MLKIT_JAPANESE -> "🗾"
-        EngineCatalog.OcrProvider.MLKIT_KOREAN -> "🇰🇷"
-        EngineCatalog.OcrProvider.MLKIT_LATIN -> "🔤"
-        EngineCatalog.OcrProvider.OCRSPACE -> "☁️"
-        EngineCatalog.OcrProvider.HYBRID -> "🧬"
     }
 
     private fun updateTranslateLabel(p: EngineCatalog.TranslateProvider) {
@@ -511,10 +517,6 @@ class SettingsActivity : AppCompatActivity() {
         b.layoutOcrKey.visibility =
             if (p == EngineCatalog.OcrProvider.OCRSPACE) View.VISIBLE else View.GONE
     }
-
-    // ============================================================
-    // 预设
-    // ============================================================
 
     private fun applyPreset(a: AdvancedConfig) {
         b.editWholeRetries.setText(a.wholePageRetries.toString())
@@ -569,22 +571,15 @@ class SettingsActivity : AppCompatActivity() {
             textPadding = floatOf(b.editPadding, d.textPadding)
         )
 
-        prefs.providerId = selectedProvider.id
-        prefs.llmUrl = b.editApiUrl.text?.toString()?.trim() ?: ""
-        prefs.llmKey = b.editApiKey.text?.toString()?.trim() ?: ""
-        prefs.llmModel = b.editModel.text?.toString()?.trim()?.ifBlank { selectedProvider.defaultModel }
-            ?: selectedProvider.defaultModel
+        prefs.saveAdvanced(adv)
+        prefs.saveAccounts(accountList)
+        prefs.rotationPolicyId = rotation.id
         prefs.translateProviderId = selectedTranslate.id
         prefs.ocrProviderId = selectedOcr.id
         prefs.relayUrl = b.editRelay.text?.toString()?.trim() ?: ""
         prefs.ocrSpaceKey = b.editOcrKey.text?.toString()?.trim() ?: ""
-        prefs.saveAdvanced(adv)
 
-        prefs.saveAccounts(accountList)
-
-        prefs.rotationPolicyId = rotation.id
-
-        Toast.makeText(this, "已保存（参数已钳制到安全范围）", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
         finish()
     }
 
@@ -592,64 +587,62 @@ class SettingsActivity : AppCompatActivity() {
     // 测试
     // ============================================================
 
-    private fun buildCfg(): TranslateEngine.Config {
-        // 若内存里还没有账户，用表单现值临时构造一个，保证测试能跑
-        val accs = accountList.toList().ifEmpty {
-            listOf(
-                ApiAccount(
-                    id = "temp",
-                    providerId = selectedProvider.id,
-                    name = selectedProvider.name,
-                    endpoint = b.editApiUrl.text?.toString()?.trim().orEmpty(),
-                    apiKey = b.editApiKey.text?.toString()?.trim().orEmpty(),
-                    model = b.editModel.text?.toString()?.trim()
-                        ?.ifBlank { selectedProvider.defaultModel }.orEmpty()
-                )
-            )
-        }
-        return TranslateEngine.Config(
-            llmApiUrl = b.editApiUrl.text?.toString()?.trim() ?: "",
-            llmApiKey = b.editApiKey.text?.toString()?.trim() ?: "",
-            llmModel = b.editModel.text?.toString()?.trim()
-                ?.ifBlank { selectedProvider.defaultModel } ?: selectedProvider.defaultModel,
-            useLlm = true,
-            provider = selectedTranslate,
-            relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
-            adv = prefs.advanced(),
-            accounts = accs,
-            rotation = rotation
-        )
-    }
+    private fun buildCfg(): TranslateEngine.Config = TranslateEngine.Config(
+        useLlm = true,
+        provider = selectedTranslate,
+        relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
+        adv = prefs.advanced(),
+        accounts = accountList.toList(),
+        rotation = rotation
+    )
 
     private fun showResult(text: String) {
         b.textTestResult.visibility = View.VISIBLE
         b.textTestResult.text = text
     }
 
-    private fun testLlm() {
-        val cfg = buildCfg()
+    /** 逐个测试所有账户，明确指出哪个账户不可用 */
+    private fun testAllAccounts() {
+        val accs = accountList.filter { it.enabled }
+        if (accs.isEmpty()) {
+            showResult("没有启用中的账户")
+            return
+        }
         b.btnTestLlm.isEnabled = false
         b.btnTestLlm.text = getString(R.string.testing)
-        showResult("正在连接…\n${cfg.llmApiUrl.ifBlank { "（未填写地址）" }}")
+        showResult("正在逐个测试 ${accs.size} 个账户…")
+
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) { TranslateEngine().probeLlm(cfg) }
+            val sb = StringBuilder()
+            for ((i, acc) in accs.withIndex()) {
+                val r = withContext(Dispatchers.IO) {
+                    TranslateEngine().probeLlm(
+                        TranslateEngine.Config(
+                            useLlm = true,
+                            accounts = listOf(acc),
+                            rotation = RotationPolicy.FAILOVER,
+                            adv = prefs.advanced()
+                        )
+                    )
+                }
+                sb.append(if (r.success) "✅ " else "❌ ")
+                sb.append("${i + 1}. ${acc.label}\n")
+                sb.append("    ").append(acc.model).append("  ").append(r.latencyMs).append("ms")
+                if (r.success) sb.append("\n    ").append(r.sample.take(40))
+                else sb.append("\n    ").append(r.error)
+                sb.append("\n")
+                runOnUiThread { showResult(sb.toString()) }
+            }
             b.btnTestLlm.isEnabled = true
             b.btnTestLlm.text = getString(R.string.btn_test_llm)
-            showResult(buildString {
-                append(if (r.success) "✅ " else "❌ ")
-                append(r.engine).append("  ").append("${r.latencyMs}ms\n")
-                if (r.success) append("返回：").append(r.sample)
-                else append("原因：").append(r.error)
-            })
         }
     }
 
     private fun testSensitive() {
-        val cfg = buildCfg()
         b.btnTestSensitive.isEnabled = false
         showResult("敏感词测试中…")
         lifecycleScope.launch {
-            val r = withContext(Dispatchers.IO) { TranslateEngine().probeSensitive(cfg) }
+            val r = withContext(Dispatchers.IO) { TranslateEngine().probeSensitive(buildCfg()) }
             b.btnTestSensitive.isEnabled = true
             showResult(buildString {
                 append(if (r.success) "✅ 可翻译敏感内容\n" else "❌ 被拒答\n")
@@ -660,11 +653,10 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun diagnose() {
-        val cfg = buildCfg()
         b.btnDiagnose.isEnabled = false
         showResult("诊断中，约 10~30 秒…")
         lifecycleScope.launch {
-            val report = withContext(Dispatchers.IO) { TranslateEngine().diagnose(cfg) }
+            val report = withContext(Dispatchers.IO) { TranslateEngine().diagnose(buildCfg()) }
             b.btnDiagnose.isEnabled = true
             showResult(report)
         }
@@ -697,7 +689,7 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            AlertDialog.Builder(this@SettingsActivity)
+            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                 .setTitle("发现新版本 v${info.versionName}")
                 .setMessage(info.notes.take(500).ifBlank { "包含优化与修复" })
                 .setPositiveButton("立即更新") { _, _ ->

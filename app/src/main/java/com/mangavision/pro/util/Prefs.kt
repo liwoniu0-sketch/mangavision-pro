@@ -63,6 +63,34 @@ class Prefs(context: Context) {
         sp.edit().putString("llm_accounts", ApiAccount.listToJson(list)).apply()
     }
 
+    // ---------- 自定义服务商 ----------
+
+    /** 用户自定义的服务商（可增删） */
+    fun customProviders(): List<LlmProviders.Provider> {
+        val raw = sp.getString("custom_providers", "") ?: ""
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull {
+                arr.optJSONObject(it)?.let { o -> LlmProviders.Provider.fromJson(o) }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCustomProviders(list: List<LlmProviders.Provider>) {
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(it.toJson()) }
+        sp.edit().putString("custom_providers", arr.toString()).apply()
+    }
+
+    /** 全部服务商 = 内置 + 自定义 */
+    fun allProviders(): List<LlmProviders.Provider> =
+        LlmProviders.all + customProviders()
+
+    
+
     /** 轮询策略 */
     var rotationPolicyId: String
         get() = sp.getString("rotation_policy", RotationPolicy.ROUND_ROBIN.id)
@@ -72,18 +100,8 @@ class Prefs(context: Context) {
     val rotationPolicy: RotationPolicy
         get() = RotationPolicy.byId(rotationPolicyId)
 
-    /** 兼容旧接口：取第一个有效账户 */
-    var llmUrl: String
-        get() = accounts().firstOrNull()?.endpoint ?: sp.getString("llm_url", "")!!
-        set(v) = sp.edit().putString("llm_url", v).apply()
-
-    var llmKey: String
-        get() = accounts().firstOrNull()?.apiKey ?: sp.getString("llm_key", "")!!
-        set(v) = sp.edit().putString("llm_key", v).apply()
-
-    var llmModel: String
-        get() = accounts().firstOrNull()?.model ?: sp.getString("llm_model", "deepseek-chat")!!
-        set(v) = sp.edit().putString("llm_model", v).apply()
+        /** 第一个启用的账户（供探测/测试用） */
+    fun primaryAccount(): ApiAccount? = accounts().firstOrNull { it.enabled }
 
     /** 自建中转服务地址（可选） */
     var relayUrl: String
