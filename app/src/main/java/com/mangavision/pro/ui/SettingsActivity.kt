@@ -41,6 +41,9 @@ class SettingsActivity : AppCompatActivity() {
     private val accountList = mutableListOf<ApiAccount>()
     private var rotation = RotationPolicy.ROUND_ROBIN
 
+    /** 下载更新任务，开始新下载前先取消旧的 */
+    private var downloadJob: kotlinx.coroutines.Job? = null
+
     private var selectedTranslate = EngineCatalog.TranslateProvider.AUTO
     private var selectedOcr = EngineCatalog.OcrProvider.AUTO
 
@@ -119,6 +122,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editPadding.setText(a.textPadding.toString())
 
         b.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
+        b.textManualUrl.text = manualUrls().firstOrNull().orEmpty()
 
         b.btnRotation.text = rotation.display
         b.textRotationDesc.text = rotation.desc
@@ -452,6 +456,9 @@ class SettingsActivity : AppCompatActivity() {
 
         b.btnSave.setOnClickListener { save() }
         b.btnCheckUpdate.setOnClickListener { checkUpdate() }
+        b.btnCopyUrl.setOnClickListener { copyToClipboard(manualUrls().first()) }
+        b.btnOpenUrl.setOnClickListener { openInBrowser(manualUrls().first()) }
+        b.btnAllUrls.setOnClickListener { showManualUrlsDialog() }
     }
 
     private fun scrollTo(tag: String) {
@@ -681,27 +688,115 @@ class SettingsActivity : AppCompatActivity() {
         b.btnCheckUpdate.isEnabled = false
         b.btnCheckUpdate.text = getString(R.string.update_checking)
         lifecycleScope.launch {
-            val info = UpdateChecker.check(BuildConfig.VERSION_NAME)
-            b.btnCheckUpdate.isEnabled = true
-            b.btnCheckUpdate.text = getString(R.string.btn_check_update)
-            if (info == null) {
-                Toast.makeText(this@SettingsActivity, "已是最新 v${BuildConfig.VERSION_NAME}",
-                    Toast.LENGTH_SHORT).show()
-                return@launch
-            }
-            androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
-                .setTitle("发现新版本 v${info.versionName}")
-                .setMessage(info.notes.take(500).ifBlank { "包含优化与修复" })
-                .setPositiveButton("立即更新") { _, _ ->
-                    val id = UpdateChecker.download(this@SettingsActivity, info)
-                    Toast.makeText(
-                        this@SettingsActivity,
-                        if (id != null) "已开始下载，见通知栏" else "下载启动失败",
-                        Toast.LENGTH_SHORT
-                    ).show()
+            when (val r = UpdateChecker.checkDetailed(BuildConfig.VERSION_NAME)) {
+                is UpdateChecker.CheckOutcome.NewVersion -> {
+                    b.btnCheckUpdate.isEnabled = true
+                    b.btnCheckUpdate.text = getString(R.string.btn_check_update)
+                    showUpdateDialog(r.info)
                 }
-                .setNegativeButton("稍后", null)
-                .show()
+                is UpdateChecker.CheckOutcome.UpToDate -> {
+                    b.btnCheckUpdate.isEnabled = true
+                    b.btnCheckUpdate.text = getString(R.string.btn_check_update)
+                    Toast.makeText(this@SettingsActivity, "已是最新 v${BuildConfig.VERSION_NAME}", Toast.LENGTH_SHORT).show()
+                }
+                is UpdateChecker.CheckOutcome.Failed -> {
+                    b.btnCheckUpdate.isEnabled = true
+                    b.btnCheckUpdate.text = getString(R.string.btn_check_update)
+                    androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("检查更新失败")
+                        .setMessage("${r.reason}\n\n不影响使用，可用页面下方的手动下载地址。")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            }
         }
+    }
+
+    private fun showUpdateDialog(info: UpdateChecker.ReleaseInfo) {
+        androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+            .setTitle("发现新版本 v${info.versionName}")
+            .setMessage(info.notes.take(500).ifBlank { "包含优化与修复" })
+            .setPositiveButton("立即更新") { _, _ -> startApkDownload(info) }
+            .setNegativeButton("稍后", null)
+            .show()
+    }
+
+    /** 与首页一致：多源流式下载 + 进度 + 安装，不跳浏览器 */
+    private fun startApkDownload(info: UpdateChecker.ReleaseInfo) {
+        downloadJob?.cancel()
+        val fileName = "MangaVisionPro-${info.versionName}.apk"
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+            .setTitle("正在下载 v${info.versionName}")
+            .setMessage("准备中…")
+            .setCancelable(false)
+            .setNegativeButton("取消") { _, _ -> downloadJob?.cancel() }
+            .create()
+        dialog.show()
+        downloadJob = lifecycleScope.launch {
+            val result = com.mangavision.pro.update.ApkDownloader.download(
+                context = this@SettingsActivity,
+                version = info.versionName,
+                fileName = fileName,
+                onProgress = { done, total, source ->
+                    runOnUiThread {
+                        val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                        dialog.setMessage("$source\n$pct%  ${done / 1024 / 1024}MB / ${total / 1024 / 1024}MB")
+                    }
+                }
+            )
+            dialog.dismiss()
+            when (result) {
+                is com.mangavision.pro.update.ApkDownloader.Result.Success -> {
+                    androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("下载完成")
+                        .setMessage("来源：${result.sourceName}\n是否立即安装？")
+                        .setPositiveButton("安装") { _, _ ->
+                            com.mangavision.pro.update.ApkDownloader.install(this@SettingsActivity, result.file)
+                        }
+                        .setNegativeButton("稍后", null)
+                        .show()
+                }
+                is com.mangavision.pro.update.ApkDownloader.Result.Failure -> {
+                    androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                        .setTitle("下载失败")
+                        .setMessage("${result.message}\n\n已尝试 ${result.triedSources.size} 个源：\n${result.triedSources.joinToString("\n") { "· $it" }}\n\n可用页面下方手动地址下载。")
+                        .setPositiveButton("知道了", null)
+                        .show()
+                }
+            }
+        }
+    }
+
+    /** 明文手动下载地址 */
+    private fun manualUrls(): List<String> = UpdateChecker.manualDownloadUrls()
+
+    private fun copyToClipboard(text: String) {
+        val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("MangaVisionPro 下载地址", text))
+        Toast.makeText(this, "地址已复制，可粘贴到浏览器", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun openInBrowser(url: String) {
+        try {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "没有可用浏览器，请复制地址手动打开", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 显示所有手动下载地址（明文） */
+    private fun showManualUrlsDialog() {
+        val urls = manualUrls()
+        val body = buildString {
+            append("复制地址到浏览器打开即可下载最新版：\n\n")
+            urls.forEachIndexed { i, u -> append("${i + 1}. $u\n\n") }
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+            .setTitle("手动下载地址")
+            .setMessage(body)
+            .setNeutralButton("复制第一条") { _, _ -> copyToClipboard(urls.first()) }
+            .setPositiveButton("浏览器打开") { _, _ -> openInBrowser(urls.first()) }
+            .setNegativeButton("关闭", null)
+            .show()
     }
 }

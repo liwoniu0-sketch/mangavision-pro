@@ -144,7 +144,8 @@ object ApkDownloader {
             val code = conn.responseCode
             val len = conn.contentLengthLong
             conn.disconnect()
-            code == 200 && len > 1_000_000 // APK 至少 1MB
+            // len < 0 表示 chunked 传输（jsDelivr/Fastly 常见），不能因此否定可用源
+            code in 200..299 && (len < 0 || len > 1_000_000)
         } catch (e: Exception) {
             false
         }
