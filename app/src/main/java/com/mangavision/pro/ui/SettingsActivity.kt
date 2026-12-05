@@ -106,6 +106,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
         b.editOutputClarity.setText(a.maxShortSide.toString())
         b.editMinRenderSize.setText(a.minRenderTextSize.toString())
+        b.checkBgExpand.isChecked = a.bgExpandWithText
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -535,6 +536,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
         b.editOutputClarity.setText(a.maxShortSide.toString())
         b.editMinRenderSize.setText(a.minRenderTextSize.toString())
+        b.checkBgExpand.isChecked = a.bgExpandWithText
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -570,6 +572,7 @@ class SettingsActivity : AppCompatActivity() {
             autoRetryRounds = intOf(b.editAutoRetryRounds, d.autoRetryRounds),
             maxShortSide = intOf(b.editOutputClarity, d.maxShortSide),
             minRenderTextSize = intOf(b.editMinRenderSize, d.minRenderTextSize),
+            bgExpandWithText = b.checkBgExpand.isChecked,
             concurrency = intOf(b.editConcurrency, d.concurrency),
             chunkSize = intOf(b.editChunkSize, d.chunkSize),
             connectTimeoutSec = intOf(b.editConnectTimeout, d.connectTimeoutSec),
@@ -726,6 +729,7 @@ class SettingsActivity : AppCompatActivity() {
             .setTitle("发现新版本 v${info.versionName}")
             .setMessage(info.notes.take(500).ifBlank { "包含优化与修复" })
             .setPositiveButton("立即更新") { _, _ -> startApkDownload(info) }
+            .setNeutralButton("手动下载地址") { _, _ -> showManualUrlsDialog() }
             .setNegativeButton("稍后", null)
             .show()
     }
