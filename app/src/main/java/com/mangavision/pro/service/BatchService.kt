@@ -144,7 +144,9 @@ class BatchService : Service() {
             useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank(),
             provider = provider,
             relayUrl = prefs.relayUrl,
-            adv = adv
+            adv = adv,
+            accounts = prefs.accounts(),
+            rotation = prefs.rotationPolicy
         )
         return PipelineOrchestrator.Options(
             sourceLang = null,

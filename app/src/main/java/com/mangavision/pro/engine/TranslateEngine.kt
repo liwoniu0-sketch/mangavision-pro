@@ -85,8 +85,82 @@ data class Config(
         /** 是否翻译拟声词（默认关，符合汉化组惯例） */
         val translateSfx: Boolean = false,
         /** 全部可调参数 */
-        val adv: AdvancedConfig = AdvancedConfig.DEFAULT
-    )
+        val adv: AdvancedConfig = AdvancedConfig.DEFAULT,
+        /** 多账户列表（为空时回退到 llmApiUrl/llmApiKey/llmModel） */
+        val accounts: List<ApiAccount> = emptyList(),
+        /** 多账户调度策略 */
+        val rotation: RotationPolicy = RotationPolicy.ROUND_ROBIN
+    ) {
+        /** 实际参与轮询的账户列表 */
+        fun effectiveAccounts(): List<ApiAccount> {
+            val list = accounts.filter { it.isValid }
+            if (list.isNotEmpty()) return list
+            if (llmApiUrl.isNotBlank() && llmApiKey.isNotBlank() && llmModel.isNotBlank()) {
+                return listOf(
+                    ApiAccount(
+                        id = "_legacy",
+                        providerId = "custom",
+                        name = "默认账户",
+                        endpoint = llmApiUrl,
+                        apiKey = llmApiKey,
+                        model = llmModel
+                    )
+                )
+            }
+            return emptyList()
+        }
+
+        val hasLlmAccount: Boolean get() = useLlm && effectiveAccounts().isNotEmpty()
+    }
+
+    // ============================================================
+    // 多账户轮询
+    // ============================================================
+
+    /** 轮询游标 */
+    private val rotationCursor = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** 每个账户最近一次成功耗时（毫秒），供「最快优先」排序 */
+    private val accountLatency = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** 每个账户连续失败次数，供「故障转移」排序 */
+    private val accountFailCount = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * 按策略生成账户尝试顺序。
+     */
+    private fun orderAccounts(cfg: Config): List<ApiAccount> {
+        val list = cfg.effectiveAccounts()
+        if (list.size <= 1) return list
+
+        return when (cfg.rotation) {
+            RotationPolicy.ROUND_ROBIN -> {
+                val start = (rotationCursor.getAndIncrement() and Int.MAX_VALUE) % list.size
+                list.indices.map { list[(start + it) % list.size] }
+            }
+            RotationPolicy.FAILOVER -> list.sortedBy { accountFailCount[it.id] ?: 0 }
+            RotationPolicy.FASTEST -> list.sortedBy { accountLatency[it.id] ?: -1L }
+        }
+    }
+
+    /**
+     * 用多账户执行请求：按策略顺序逐个尝试，成功即返回。
+     */
+    private fun <T> withAccounts(cfg: Config, block: (ApiAccount) -> T?): T? {
+        val ordered = orderAccounts(cfg)
+        if (ordered.isEmpty()) return null
+        for (acc in ordered) {
+            val t0 = System.currentTimeMillis()
+            val r = try { block(acc) } catch (e: Exception) { null }
+            if (r != null) {
+                accountLatency[acc.id] = System.currentTimeMillis() - t0
+                accountFailCount[acc.id] = 0
+                return r
+            }
+            accountFailCount[acc.id] = (accountFailCount[acc.id] ?: 0) + 1
+        }
+        return null
+    }
 
     private class Health {
         var consecutiveFail = 0
@@ -211,7 +285,7 @@ data class Config(
         val tStart = System.currentTimeMillis()
 
         val result = MutableList(texts.size) { texts[it] }
-        val hasLlm = cfg.useLlm && cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
+        val hasLlm = cfg.hasLlmAccount
 
         val budgetMs = (texts.size * adv.budgetPerBlockMs)
             .coerceIn(adv.budgetMinMs, adv.budgetMaxMs)
@@ -351,37 +425,38 @@ data class Config(
         cfg: Config,
         sysPrompt: String
     ): List<String?>? {
-        return try {
-            val model = cfg.llmModel.ifBlank { "deepseek-chat" }
-            val numbered = texts.mapIndexed { i, t -> "[${i + 1}] ${t.trim()}" }.joinToString("\n")
+        val numbered = texts.mapIndexed { i, t -> "[${i + 1}] ${t.trim()}" }.joinToString("\n")
 
-            val payload = JSONObject().apply {
-                put("model", model)
-                // ⚠️ 必须设 max_tokens：否则批量编号输出容易被截断，
-                // 导致后半部分解析为空（这就是"块22 译9"的直接原因之一）
-                // 参数从用户配置读取，不再写死
-                put("max_tokens", minOf(
-                    currentAdv.maxTokensCeiling,
-                    texts.size * currentAdv.tokensPerBlock + 300
-                ))
-                put("temperature", currentAdv.temperature)
-                put("messages", JSONArray().apply {
-                    put(JSONObject().put("role", "system").put("content", sysPrompt))
-                    put(JSONObject().put("role", "user").put("content", numbered))
-                })
-            }.toString()
+        // 每个账户都有独立的 model / endpoint / key，逐个尝试
+        return withAccounts(cfg) { acc ->
+            try {
+                val payload = JSONObject().apply {
+                    put("model", acc.model.ifBlank { "deepseek-chat" })
+                    // 必须设 max_tokens：否则批量编号输出容易被截断
+                    put("max_tokens", minOf(
+                        currentAdv.maxTokensCeiling,
+                        texts.size * currentAdv.tokensPerBlock + 300
+                    ))
+                    put("temperature", currentAdv.temperature)
+                    put("messages", JSONArray().apply {
+                        put(JSONObject().put("role", "system").put("content", sysPrompt))
+                        put(JSONObject().put("role", "user").put("content", numbered))
+                    })
+                }.toString()
 
-            val raw = postJson(cfg.llmApiUrl, cfg.llmApiKey, payload) ?: return null
-            val json = JSONObject(raw)
-            val choices = json.optJSONArray("choices") ?: return null
-            val msg = choices.optJSONObject(0)?.optJSONObject("message") ?: return null
-            val content = msg.optString("content", "")
-            if (content.isBlank()) return null
-            if (isRefusal(content, numbered.length)) return null
+                val raw = postJson(acc.endpoint, acc.apiKey, payload) ?: return@withAccounts null
+                val json = JSONObject(raw)
+                val choices = json.optJSONArray("choices") ?: return@withAccounts null
+                val msg = choices.optJSONObject(0)?.optJSONObject("message")
+                    ?: return@withAccounts null
+                val content = msg.optString("content", "")
+                if (content.isBlank()) return@withAccounts null
+                if (isRefusal(content, numbered.length)) return@withAccounts null
 
-            parseNumbered(content, texts.size)
-        } catch (e: Exception) {
-            null
+                parseNumbered(content, texts.size)
+            } catch (e: Exception) {
+                null
+            }
         }
     }
 
@@ -391,24 +466,30 @@ data class Config(
         cfg: Config,
         sysPrompt: String
     ): String? {
-        return try {
-            val model = cfg.llmModel.ifBlank { "deepseek-chat" }
-            val payload = JSONObject().apply {
-                put("model", model)
-                put("temperature", currentAdv.temperature)
-                put("messages", JSONArray().apply {
-                    put(JSONObject().put("role", "system").put("content", sysPrompt))
-                    put(JSONObject().put("role", "user").put("content", src))
-                })
-            }.toString()
+        // 多账户轮询：某个账户失败自动换下一个
+        return withAccounts(cfg) { acc ->
+            try {
+                val payload = JSONObject().apply {
+                    put("model", acc.model.ifBlank { "deepseek-chat" })
+                    put("temperature", currentAdv.temperature)
+                    put("messages", JSONArray().apply {
+                        put(JSONObject().put("role", "system").put("content", sysPrompt))
+                        put(JSONObject().put("role", "user").put("content", src))
+                    })
+                }.toString()
 
-            val raw = postJson(cfg.llmApiUrl, cfg.llmApiKey, payload) ?: return null
-            val json = JSONObject(raw)
-            val choices = json.optJSONArray("choices") ?: return null
-            val msg = choices.optJSONObject(0)?.optJSONObject("message") ?: return null
-            msg.optString("content", "").trim().removeSurrounding("\"").takeIf { it.isNotEmpty() }
-        } catch (e: Exception) {
-            null
+                val raw = postJson(acc.endpoint, acc.apiKey, payload)
+                    ?: return@withAccounts null
+                val json = JSONObject(raw)
+                val choices = json.optJSONArray("choices") ?: return@withAccounts null
+                val msg = choices.optJSONObject(0)?.optJSONObject("message")
+                    ?: return@withAccounts null
+                msg.optString("content", "").trim()
+                    .removeSurrounding("\"")
+                    .takeIf { it.isNotEmpty() }
+            } catch (e: Exception) {
+                null
+            }
         }
     }
 
@@ -651,7 +732,7 @@ data class Config(
     fun diagnose(cfg: Config): String {
         val sb = StringBuilder()
         sb.append("=== 翻译链路诊断 ===\n")
-        val hasLlm = cfg.llmApiUrl.isNotBlank() && cfg.llmApiKey.isNotBlank()
+        val hasLlm = cfg.effectiveAccounts().isNotEmpty()
         sb.append("1. LLM 配置：").append(if (hasLlm) "已填写" else "未填写").append("\n")
 
         if (hasLlm) {
@@ -687,13 +768,17 @@ data class Config(
     }
 
     fun probeLlm(cfg: Config): ProbeResult {
-        if (cfg.llmApiUrl.isBlank()) return ProbeResult("AI 大模型", false, 0, error = "未填写接口地址")
-        if (cfg.llmApiKey.isBlank()) return ProbeResult("AI 大模型", false, 0, error = "未填写 API Key")
+        val accs = cfg.effectiveAccounts()
+        if (accs.isEmpty()) return ProbeResult("AI 大模型", false, 0, error = "没有可用的账户（请检查地址/Key/模型）")
+        
         val t0 = System.currentTimeMillis()
         return try {
             val r = callLlmSingle("こんにちは", Lang.JAPANESE, cfg, promptSingle(Lang.JAPANESE))
             val cost = System.currentTimeMillis() - t0
-            if (!r.isNullOrBlank()) ProbeResult("AI 大模型 (${cfg.llmModel})", true, cost, sample = r.take(60))
+            if (!r.isNullOrBlank()) {
+                val used = cfg.effectiveAccounts().firstOrNull()?.model ?: cfg.llmModel
+                ProbeResult("AI 大模型 ($used)", true, cost, sample = r.take(60))
+            }
             else ProbeResult("AI 大模型", false, cost, error = "无有效返回")
         } catch (e: Exception) {
             ProbeResult("AI 大模型", false, System.currentTimeMillis() - t0, error = e.message ?: "异常")

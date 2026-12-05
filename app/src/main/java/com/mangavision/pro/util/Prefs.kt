@@ -2,9 +2,11 @@ package com.mangavision.pro.util
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.mangavision.pro.engine.ApiAccount
 import com.mangavision.pro.engine.AdvancedConfig
 import com.mangavision.pro.engine.EngineCatalog
 import com.mangavision.pro.engine.LlmProviders
+import com.mangavision.pro.engine.RotationPolicy
 
 /** 全部持久化配置 */
 class Prefs(context: Context) {
@@ -22,16 +24,60 @@ class Prefs(context: Context) {
     val llmProvider: LlmProviders.Provider
         get() = LlmProviders.byId(providerId)
 
+    // ---------- 多 API 账户 ----------
+
+    /**
+     * 账户列表。
+     *
+     * 首次使用时，用旧的单账户字段初始化一个，保证平滑升级。
+     */
+    fun accounts(): List<ApiAccount> {
+        val raw = sp.getString("llm_accounts", "") ?: ""
+        val list = ApiAccount.listFromJson(raw)
+        if (list.isNotEmpty()) return list
+
+        // 迁移旧配置
+        val legacyUrl = llmUrl
+        val legacyKey = llmKey
+        if (legacyUrl.isNotBlank() && legacyKey.isNotBlank()) {
+            val acc = ApiAccount(
+                id = "migrated_1",
+                providerId = providerId,
+                name = llmProvider.name,
+                endpoint = legacyUrl,
+                apiKey = legacyKey,
+                model = llmModel
+            )
+            saveAccounts(listOf(acc))
+            return listOf(acc)
+        }
+        return emptyList()
+    }
+
+    fun saveAccounts(list: List<ApiAccount>) {
+        sp.edit().putString("llm_accounts", ApiAccount.listToJson(list)).apply()
+    }
+
+    /** 轮询策略 */
+    var rotationPolicyId: String
+        get() = sp.getString("rotation_policy", RotationPolicy.ROUND_ROBIN.id)
+            ?: RotationPolicy.ROUND_ROBIN.id
+        set(v) = sp.edit().putString("rotation_policy", v).apply()
+
+    val rotationPolicy: RotationPolicy
+        get() = RotationPolicy.byId(rotationPolicyId)
+
+    /** 兼容旧接口：取第一个有效账户 */
     var llmUrl: String
-        get() = sp.getString("llm_url", "") ?: ""
+        get() = accounts().firstOrNull()?.endpoint ?: sp.getString("llm_url", "")!!
         set(v) = sp.edit().putString("llm_url", v).apply()
 
     var llmKey: String
-        get() = sp.getString("llm_key", "") ?: ""
+        get() = accounts().firstOrNull()?.apiKey ?: sp.getString("llm_key", "")!!
         set(v) = sp.edit().putString("llm_key", v).apply()
 
     var llmModel: String
-        get() = sp.getString("llm_model", "deepseek-chat") ?: "deepseek-chat"
+        get() = accounts().firstOrNull()?.model ?: sp.getString("llm_model", "deepseek-chat")!!
         set(v) = sp.edit().putString("llm_model", v).apply()
 
     /** 自建中转服务地址（可选） */
