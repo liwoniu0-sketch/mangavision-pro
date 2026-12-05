@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
+import com.mangavision.pro.R
 import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
 import com.mangavision.pro.engine.AdvancedConfig
