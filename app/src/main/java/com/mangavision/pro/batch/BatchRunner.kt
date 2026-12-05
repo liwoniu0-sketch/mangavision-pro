@@ -357,7 +357,7 @@ class BatchRunner(
                             it.copy(
                                 state = BatchState.ItemStatus.State.FAILED,
                                 message = msg,
-                                failKind = FailKind.NETWORK
+                                failKind = BatchState.FailKind.NETWORK
                             )
                         }
                         BatchState.incFailed()
@@ -366,7 +366,7 @@ class BatchRunner(
                             it.copy(
                                 state = BatchState.ItemStatus.State.FAILED,
                                 message = msg,
-                                failKind = FailKind.NETWORK
+                                failKind = BatchState.FailKind.NETWORK
                             )
                         }
                         BatchState.incFailed()
@@ -384,7 +384,7 @@ class BatchRunner(
                         it.copy(
                             state = BatchState.ItemStatus.State.FAILED,
                             message = "写入失败",
-                            failKind = FailKind.IO
+                            failKind = BatchState.FailKind.IO
                         )
                     }
                     BatchState.incFailed()
@@ -424,7 +424,7 @@ class BatchRunner(
                         it.copy(
                             state = BatchState.ItemStatus.State.FAILED,
                             message = "保存失败",
-                            failKind = FailKind.IO
+                            failKind = BatchState.FailKind.IO
                         )
                     }
                     BatchState.incFailed()
@@ -436,7 +436,7 @@ class BatchRunner(
                     it.copy(
                         state = BatchState.ItemStatus.State.FAILED,
                         message = "内存不足",
-                        failKind = FailKind.MEMORY
+                        failKind = BatchState.FailKind.MEMORY
                     )
                 }
                 BatchState.incFailed()
@@ -446,7 +446,7 @@ class BatchRunner(
                     it.copy(
                         state = BatchState.ItemStatus.State.FAILED,
                         message = e.message ?: "未知错误",
-                        failKind = FailKind.OTHER
+                        failKind = BatchState.FailKind.OTHER
                     )
                 }
                 BatchState.incFailed()
