@@ -66,7 +66,7 @@ class SingleRetryRunner(private val context: Context) {
             )
 
             try {
-                val bmp = BitmapLoader.loadSampled(context, item.uri)
+                val bmp = BitmapLoader.loadSampled(context, item.uri, adv.maxShortSide)
                     ?: run {
                         BatchState.updateItem(index) {
                             it.copy(

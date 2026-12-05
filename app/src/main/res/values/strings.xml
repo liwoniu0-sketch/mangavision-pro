@@ -78,6 +78,7 @@
     <string name="adv_chunk_retries">分片重试次数</string>
     <string name="adv_single_retries">单条重试次数</string>
     <string name="adv_auto_retry_rounds">自动重试轮数(0=关)</string>
+    <string name="adv_output_clarity">输出清晰度(像素,2560/4096/8192)</string>
     <string name="adv_concurrency">并发请求数</string>
     <string name="adv_chunk_size">每片块数</string>
     <string name="adv_timeout">超时（秒）</string>
