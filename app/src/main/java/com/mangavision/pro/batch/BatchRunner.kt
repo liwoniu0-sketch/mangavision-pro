@@ -28,7 +28,7 @@ object BatchState {
     enum class Phase { IDLE, SCANNING, RUNNING, PAUSED, DONE, CANCELLED, FAILED }
 
     /** 失败原因分类，供"批量重试"判断是否值得重试 */
-    enum class FailKind { NETWORK, MEMORY, IO, OTHER }
+    enum class FailKind { NETWORK, OCR, MEMORY, IO, OTHER }
 
     data class ItemStatus(
         val name: String,
@@ -347,6 +347,9 @@ class BatchRunner(
                     val baseMsg = outcome.error ?: "处理失败"
                     val le = outcome.stats.lastError
                     val msg = if (le.isNotBlank() && !baseMsg.contains(le)) "$baseMsg｜$le" else baseMsg
+                    // 识别0框=OCR失败（可重试）；其余按网络类失败
+                    val kind = if (outcome.stats.detected == 0)
+                        BatchState.FailKind.OCR else BatchState.FailKind.NETWORK
                     if (outcome.output != null) {
                         // 有输出（原图兜底）→ 仍然写入磁盘，用户至少拿到未损坏的图
                         val outUri0 = ImageScanner.createOutputFile(
@@ -367,7 +370,7 @@ class BatchRunner(
                             it.copy(
                                 state = BatchState.ItemStatus.State.FAILED,
                                 message = msg,
-                                failKind = BatchState.FailKind.NETWORK
+                                failKind = kind
                             )
                         }
                         BatchState.incFailed()
@@ -376,7 +379,7 @@ class BatchRunner(
                             it.copy(
                                 state = BatchState.ItemStatus.State.FAILED,
                                 message = msg,
-                                failKind = BatchState.FailKind.NETWORK
+                                failKind = kind
                             )
                         }
                         BatchState.incFailed()

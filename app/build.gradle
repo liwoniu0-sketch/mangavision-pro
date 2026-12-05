@@ -11,8 +11,8 @@ android {
         applicationId "com.mangavision.pro"
         minSdk 24
         targetSdk 35
-        versionCode 26
-        versionName "4.6.3"
+        versionCode 27
+        versionName "4.6.4"
 
         ndk {
             // 单架构，控制体积；覆盖 95%+ 现役设备

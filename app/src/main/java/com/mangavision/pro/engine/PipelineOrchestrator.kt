@@ -144,12 +144,16 @@ class PipelineOrchestrator(
             lang = options.sourceLang ?: detectedLang
 
             if (boxes.isEmpty()) {
-                // 没识别到文字，返回原图（正常情况，不算失败）
+                // v4.6.4 修复：识别0框不再静默判成功。
+                // 小字/模糊图易让 ML Kit 三个脚本全部超时(25s)或漏检，返回空列表。
+                // 旧版当成"这张图没文字"→静默成功+原样输出，用户被"成功"误导。
+                // 现在判为可重试失败+明确提示，输出原图兜底，交给重试机制再试。
                 return@withContext PageOutcome(
-                    success = true,
+                    success = false,
                     output = original.copy(Bitmap.Config.ARGB_8888, true) ?: original,
                     boxes = emptyList(),
                     lang = lang,
+                    error = "未识别到文字（OCR超时或图片文字过小/模糊），已保留原图，建议重试",
                     stats = PageOutcome.Stats(detected = 0)
                 )
             }
