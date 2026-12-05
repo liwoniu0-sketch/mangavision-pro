@@ -160,6 +160,7 @@ class Prefs(context: Context) {
             preferWholePage = sp.getBoolean("adv_prefer_whole", d.preferWholePage),
             backoffOnRateLimit = sp.getBoolean("adv_backoff", d.backoffOnRateLimit),
             backoffAttempts = sp.getInt("adv_backoff_attempts", d.backoffAttempts),
+            autoRetryRounds = sp.getInt("adv_auto_retry_rounds", d.autoRetryRounds),
             minFontSize = sp.getFloat("adv_min_font", d.minFontSize),
             maxFontSize = sp.getFloat("adv_max_font", d.maxFontSize),
             textPadding = sp.getFloat("adv_padding", d.textPadding),
@@ -190,6 +191,7 @@ class Prefs(context: Context) {
             .putBoolean("adv_prefer_whole", s.preferWholePage)
             .putBoolean("adv_backoff", s.backoffOnRateLimit)
             .putInt("adv_backoff_attempts", s.backoffAttempts)
+            .putInt("adv_auto_retry_rounds", s.autoRetryRounds)
             .putFloat("adv_min_font", s.minFontSize)
             .putFloat("adv_max_font", s.maxFontSize)
             .putFloat("adv_padding", s.textPadding)

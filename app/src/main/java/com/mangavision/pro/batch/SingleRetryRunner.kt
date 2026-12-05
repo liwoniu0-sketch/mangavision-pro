@@ -106,7 +106,9 @@ class SingleRetryRunner(private val context: Context) {
                 bmp.recycle()
 
                 if (!outcome.success || outcome.output == null) {
-                    val msg = outcome.error ?: "处理失败"
+                    val baseMsg = outcome.error ?: "处理失败"
+                    val le = outcome.stats.lastError
+                    val msg = if (le.isNotBlank() && !baseMsg.contains(le)) "$baseMsg｜$le" else baseMsg
                     BatchState.updateItem(index) {
                         it.copy(state = BatchState.ItemStatus.State.FAILED, message = msg)
                     }

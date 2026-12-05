@@ -50,6 +50,8 @@ data class AdvancedConfig(
     val backoffOnRateLimit: Boolean = true,
     /** 429 最大退避次数 */
     val backoffAttempts: Int = 2,
+    /** 批次结束后自动重试轮数（0=关闭，零点击自动重试） */
+    val autoRetryRounds: Int = 0,
 
     // ===== 渲染参数 =====
     /** 译文最小字号 */
@@ -85,6 +87,7 @@ data class AdvancedConfig(
         budgetMaxMs = budgetMaxMs.coerceIn(budgetMinMs, 604_800_000L),
         wholePageAcceptRatio = wholePageAcceptRatio.coerceIn(0.0, 1.0),
         backoffAttempts = backoffAttempts.coerceIn(0, 100),
+        autoRetryRounds = autoRetryRounds.coerceIn(0, 10),
         minFontSize = minFontSize.coerceIn(6f, 500f),
         maxFontSize = maxFontSize.coerceIn(20f, 2000f),
         textPadding = textPadding.coerceIn(0f, 500f)
