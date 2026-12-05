@@ -212,23 +212,111 @@
                     android:text="@string/llm_model"
                     android:layout_marginBottom="6dp" />
 
+                <!-- 模型名：始终可编辑，任何服务商都能自定义 -->
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/layoutModel"
+                    style="@style/Til.Boxed"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="模型名称（可自由填写）">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/editModel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="text"
+                        android:textSize="12sp"
+                        android:textColor="@color/text_primary" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- 快速填充推荐模型名 -->
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnModelPick"
+                    style="@style/Btn.Mini"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="4dp"
+                    android:text="从推荐列表选择"
+                    android:textColor="@color/brand_primary_dark"
+                    android:backgroundTint="@color/brand_primary_light" />
+
+                <!-- ===== 多账户轮询 ===== -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/border"
+                    android:layout_marginTop="16dp"
+                    android:layout_marginBottom="14dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <TextView
+                        style="@style/Text.Section"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="🔀  多 API 轮询" />
+
+                    <TextView
+                        android:id="@+id/textAccountCount"
+                        style="@style/Text.Caption"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="0 个账户" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Text.Hint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="配置多个 Key 轮流使用，某个被限流(429)自动切下一个"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="10dp" />
+
+                <!-- 账户列表 -->
+                <LinearLayout
+                    android:id="@+id/containerAccounts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAddAccount"
+                    style="@style/Btn.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="46dp"
+                    android:layout_marginTop="8dp"
+                    android:text="＋ 添加账户" />
+
+                <TextView
+                    style="@style/Text.Caption"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="调度策略"
+                    android:layout_marginTop="14dp"
+                    android:layout_marginBottom="6dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRotation"
                     style="@style/Btn.Neutral"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:text="@string/llm_model"
+                    android:text="轮询"
                     android:textSize="12sp"
                     android:gravity="start|center_vertical"
                     android:paddingStart="14dp" />
 
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/editModel"
+                <TextView
+                    android:id="@+id/textRotationDesc"
+                    style="@style/Text.Hint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:inputType="text"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
+                    android:text=""
+                    android:layout_marginTop="5dp" />
             </LinearLayout>
 
             <!-- ========== 翻译策略 ========== -->

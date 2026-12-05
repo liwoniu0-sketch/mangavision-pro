@@ -12,9 +12,11 @@ import androidx.lifecycle.lifecycleScope
 import com.mangavision.pro.R
 import com.mangavision.pro.BuildConfig
 import com.mangavision.pro.databinding.ActivitySettingsBinding
+import com.mangavision.pro.engine.ApiAccount
 import com.mangavision.pro.engine.AdvancedConfig
 import com.mangavision.pro.engine.EngineCatalog
 import com.mangavision.pro.engine.LlmProviders
+import com.mangavision.pro.engine.RotationPolicy
 import com.mangavision.pro.engine.TranslateEngine
 import com.mangavision.pro.update.UpdateChecker
 import com.mangavision.pro.util.Prefs
@@ -102,6 +104,11 @@ class SettingsActivity : AppCompatActivity() {
         b.editPadding.setText(a.textPadding.toString())
 
         b.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
+
+        // 多账户
+        loadAccounts()
+        b.btnRotation.text = rotation.display
+        b.textRotationDesc.text = rotation.desc
     }
 
     /** 快捷跳转：滚动到指定卡片 */
@@ -119,6 +126,194 @@ class SettingsActivity : AppCompatActivity() {
         b.scrollRoot.post {
             b.scrollRoot.smoothScrollTo(0, target.top - b.settingsHeader.height)
         }
+    }
+
+    // ============================================================
+    // 多 API 账户管理
+    // ============================================================
+
+    /** 内存中的账户列表，保存时写回 Prefs */
+    private val accountList = mutableListOf<ApiAccount>()
+    private var rotation = RotationPolicy.ROUND_ROBIN
+
+    private fun loadAccounts() {
+        accountList.clear()
+        accountList.addAll(prefs.accounts())
+        // 若一个都没有，用当前表单内容建一个，保证至少能工作
+        if (accountList.isEmpty()) {
+            val url = b.editApiUrl.text?.toString()?.trim().orEmpty()
+            val key = b.editApiKey.text?.toString()?.trim().orEmpty()
+            val model = b.editModel.text?.toString()?.trim().orEmpty()
+            if (url.isNotBlank() || key.isNotBlank()) {
+                accountList.add(
+                    ApiAccount(
+                        id = newAccountId(),
+                        providerId = selectedProvider.id,
+                        name = selectedProvider.name,
+                        endpoint = url,
+                        apiKey = key,
+                        model = model
+                    )
+                )
+            }
+        }
+        rotation = prefs.rotationPolicy
+        renderAccounts()
+    }
+
+    private fun newAccountId(): String =
+        "acc_" + System.currentTimeMillis() + "_" + (1000..9999).random()
+
+    private fun renderAccounts() {
+        b.containerAccounts.removeAllViews()
+        b.textAccountCount.text = "${accountList.size} 个账户"
+
+        if (accountList.isEmpty()) {
+            val tv = android.widget.TextView(this).apply {
+                text = "还没有账户，点下方「添加账户」"
+                textSize = 12f
+                setTextColor(androidx.core.content.ContextCompat.getColor(this@SettingsActivity, R.color.text_hint))
+                setPadding(0, 12, 0, 12)
+            }
+            b.containerAccounts.addView(tv)
+            return
+        }
+
+        accountList.forEachIndexed { index, acc ->
+            val item = com.mangavision.pro.databinding.ItemAccountBinding.inflate(
+                layoutInflater, b.containerAccounts, false
+            )
+            item.textAccIcon.text = iconForProvider(acc.providerId)
+            item.textAccName.text = acc.label
+            item.textAccModel.text = "${acc.endpoint.take(46)}${if (acc.endpoint.length > 46) "…" else ""}"
+            item.checkAccEnabled.isChecked = acc.enabled
+            item.checkAccEnabled.setOnCheckedChangeListener { _, checked ->
+                accountList[index] = acc.copy(enabled = checked)
+                prefs.saveAccounts(accountList)
+            }
+            // 点击整行进入编辑
+            item.root.setOnClickListener { editAccountDialog(index) }
+            item.btnAccDelete.setOnClickListener {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle("删除账户")
+                    .setMessage("确定删除「${acc.label}」？")
+                    .setPositiveButton("删除") { _, _ ->
+                        accountList.removeAt(index)
+                        prefs.saveAccounts(accountList)
+                        renderAccounts()
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            b.containerAccounts.addView(item.root)
+        }
+    }
+
+    /** 新增/编辑账户弹窗 */
+    private fun editAccountDialog(index: Int?) {
+        val isNew = index == null
+        val init = if (isNew) ApiAccount(
+            id = newAccountId(),
+            providerId = selectedProvider.id,
+            name = "",
+            endpoint = selectedProvider.endpoint,
+            apiKey = "",
+            model = selectedProvider.defaultModel
+        ) else accountList[index!!]
+
+        var workingProvider = LlmProviders.byId(init.providerId)
+
+        val binding = com.mangavision.pro.databinding.DialogAccountBinding.inflate(layoutInflater)
+        binding.btnDlgProvider.text = workingProvider.name
+        binding.editDlgName.setText(init.name)
+        binding.editDlgEndpoint.setText(init.endpoint)
+        binding.editDlgKey.setText(init.apiKey)
+        binding.editDlgModel.setText(init.model)
+
+        binding.btnDlgProvider.setOnClickListener {
+            val items = LlmProviders.all
+            PickerSheet.show(
+                context = this,
+                title = "选择服务商",
+                items = items.map {
+                    PickerSheet.Item(it.id, it.name, it.note, icon = iconForProvider(it.id))
+                },
+                selectedId = workingProvider.id
+            ) { picked ->
+                workingProvider = LlmProviders.byId(picked.id)
+                binding.btnDlgProvider.text = workingProvider.name
+                // 该服务商独立保存：如果已有该服务商的账户，自动带出其地址
+                val existing = accountList.firstOrNull { it.providerId == workingProvider.id }
+                binding.editDlgEndpoint.setText(
+                    existing?.endpoint ?: workingProvider.endpoint
+                )
+                binding.editDlgModel.setText(
+                    existing?.model ?: workingProvider.defaultModel
+                )
+            }
+        }
+
+        binding.btnDlgPickModel.setOnClickListener {
+            val models = workingProvider.models
+            if (models.isEmpty()) {
+                Toast.makeText(this, "该服务商无预设模型，请直接填写", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            PickerSheet.show(
+                context = this,
+                title = "推荐模型",
+                subtitle = workingProvider.name,
+                items = models.map { PickerSheet.Item(it, it, "", icon = "🧩") }
+            ) { picked ->
+                binding.editDlgModel.setText(picked.id)
+            }
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (isNew) "添加账户" else "编辑账户")
+            .setView(binding.root)
+            .setPositiveButton("保存") { _, _ ->
+                val acc = init.copy(
+                    providerId = workingProvider.id,
+                    name = binding.editDlgName.text?.toString()?.trim().orEmpty(),
+                    endpoint = binding.editDlgEndpoint.text?.toString()?.trim().orEmpty(),
+                    apiKey = binding.editDlgKey.text?.toString()?.trim().orEmpty(),
+                    model = binding.editDlgModel.text?.toString()?.trim().orEmpty()
+                )
+                if (acc.endpoint.isBlank() || acc.apiKey.isBlank() || acc.model.isBlank()) {
+                    Toast.makeText(this, "地址/Key/模型 都必填", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (isNew) accountList.add(acc) else accountList[index!!] = acc
+                prefs.saveAccounts(accountList)
+                renderAccounts()
+                Toast.makeText(this, "已保存", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun pickRotation() {
+        PickerSheet.show(
+            context = this,
+            title = "调度策略",
+            subtitle = "多个账户如何分配请求",
+            items = RotationPolicy.entries.map {
+                PickerSheet.Item(it.id, it.display, it.desc, icon = iconForRotation(it))
+            },
+            selectedId = rotation.id
+        ) { picked ->
+            rotation = RotationPolicy.byId(picked.id)
+            prefs.rotationPolicyId = rotation.id
+            b.btnRotation.text = rotation.display
+            b.textRotationDesc.text = rotation.desc
+        }
+    }
+
+    private fun iconForRotation(p: RotationPolicy): String = when (p) {
+        RotationPolicy.ROUND_ROBIN -> "🔄"
+        RotationPolicy.FAILOVER -> "🛟"
+        RotationPolicy.FASTEST -> "⚡"
     }
 
     private fun wireEvents() {
@@ -139,6 +334,12 @@ class SettingsActivity : AppCompatActivity() {
         b.chipAbout.setOnClickListener { scrollTo("cardAbout") }
 
         b.btnLlmProvider.setOnClickListener { pickProvider() }
+
+
+        b.btnAddAccount.setOnClickListener { editAccountDialog(null) }
+
+
+        b.btnRotation.setOnClickListener { pickRotation() }
         b.btnModelPick.setOnClickListener { pickModel() }
         b.btnTranslateProvider.setOnClickListener { pickTranslate() }
         b.btnOcrProvider.setOnClickListener { pickOcr() }
@@ -363,6 +564,10 @@ class SettingsActivity : AppCompatActivity() {
         prefs.ocrSpaceKey = b.editOcrKey.text?.toString()?.trim() ?: ""
         prefs.saveAdvanced(adv)
 
+        prefs.saveAccounts(accountList)
+
+        prefs.rotationPolicyId = rotation.id
+
         Toast.makeText(this, "已保存（参数已钳制到安全范围）", Toast.LENGTH_SHORT).show()
         finish()
     }
@@ -371,16 +576,34 @@ class SettingsActivity : AppCompatActivity() {
     // 测试
     // ============================================================
 
-    private fun buildCfg(): TranslateEngine.Config = TranslateEngine.Config(
-        llmApiUrl = b.editApiUrl.text?.toString()?.trim() ?: "",
-        llmApiKey = b.editApiKey.text?.toString()?.trim() ?: "",
-        llmModel = b.editModel.text?.toString()?.trim()?.ifBlank { "deepseek-chat" }
-            ?: "deepseek-chat",
-        useLlm = true,
-        provider = selectedTranslate,
-        relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
-        adv = prefs.advanced()
-    )
+    private fun buildCfg(): TranslateEngine.Config {
+        // 若内存里还没有账户，用表单现值临时构造一个，保证测试能跑
+        val accs = accountList.toList().ifEmpty {
+            listOf(
+                ApiAccount(
+                    id = "temp",
+                    providerId = selectedProvider.id,
+                    name = selectedProvider.name,
+                    endpoint = b.editApiUrl.text?.toString()?.trim().orEmpty(),
+                    apiKey = b.editApiKey.text?.toString()?.trim().orEmpty(),
+                    model = b.editModel.text?.toString()?.trim()
+                        ?.ifBlank { selectedProvider.defaultModel }.orEmpty()
+                )
+            )
+        }
+        return TranslateEngine.Config(
+            llmApiUrl = b.editApiUrl.text?.toString()?.trim() ?: "",
+            llmApiKey = b.editApiKey.text?.toString()?.trim() ?: "",
+            llmModel = b.editModel.text?.toString()?.trim()
+                ?.ifBlank { selectedProvider.defaultModel } ?: selectedProvider.defaultModel,
+            useLlm = true,
+            provider = selectedTranslate,
+            relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
+            adv = prefs.advanced(),
+            accounts = accs,
+            rotation = rotation
+        )
+    }
 
     private fun showResult(text: String) {
         b.textTestResult.visibility = View.VISIBLE

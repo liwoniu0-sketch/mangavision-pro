@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="16dp"
+        android:paddingBottom="8dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDlgProvider"
+            style="@style/Btn.Neutral"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="选择服务商"
+            android:textSize="13sp"
+            android:gravity="start|center_vertical"
+            android:paddingStart="14dp" />
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Til.Boxed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="账户备注名（可选）"
+            android:layout_marginTop="12dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editDlgName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="text"
+                android:textSize="13sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Til.Boxed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="接口地址"
+            android:layout_marginTop="10dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editDlgEndpoint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textUri"
+                android:textSize="12sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Til.Boxed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="API Key"
+            app:endIconMode="password_toggle"
+            android:layout_marginTop="10dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editDlgKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="textPassword"
+                android:textSize="12sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <!-- 模型名：任何服务商都可自由填写 -->
+        <com.google.android.material.textfield.TextInputLayout
+            style="@style/Til.Boxed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="模型名称（可自由填写）"
+            android:layout_marginTop="10dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/editDlgModel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="text"
+                android:textSize="12sp" />
+        </com.google.android.material.textfield.TextInputLayout>
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDlgPickModel"
+            style="@style/Btn.Mini"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginTop="6dp"
+            android:text="从该服务商推荐列表填充"
+            android:textColor="@color/brand_primary_dark"
+            android:backgroundTint="@color/brand_primary_light" />
+    </LinearLayout>
+</ScrollView>
