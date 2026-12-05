@@ -92,9 +92,10 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        prefs = Prefs(this)applyWindowInsets()
-applyWindowInsets()reportLastCrashIfAny()
-applyWindowInsets()applyWindowInsets()
+        prefs = Prefs(this)
+
+        reportLastCrashIfAny()
+        applyWindowInsets()
 
         adapter = TaskAdapter { index -> retrySingle(index) }
         binding.recyclerTasks.layoutManager = LinearLayoutManager(this)
@@ -120,9 +121,31 @@ applyWindowInsets()applyWindowInsets()
      * CardView 作为 FrameLayout 子类，其 padding 不参与子 View 的布局分发，
      * 导致按钮仍被状态栏覆盖。现在顶栏和底栏都是普通 LinearLayout，padding 会正确生效。
      */
-    private funapplyWindowInsets()
-applyWindowInsets()reportLastCrashIfAny()
-applyWindowInsets()applyWindowInsets() {
+    /**
+     * 若上次启动崩过，把堆栈给用户看，方便反馈定位。
+     */
+    private fun reportLastCrashIfAny() {
+        val report = com.mangavision.pro.util.CrashHandler.readLast(this) ?: return
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("上次启动异常退出")
+            .setMessage(report.take(1600))
+            .setPositiveButton("复制原因") { _, _ ->
+                try {
+                    val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", report))
+                    showToast("已复制，可发给开发者")
+                } catch (_: Exception) {
+                }
+                com.mangavision.pro.util.CrashHandler.clear(this)
+            }
+            .setNegativeButton("关闭") { _, _ ->
+                com.mangavision.pro.util.CrashHandler.clear(this)
+            }
+            .show()
+    }
+
+    private fun applyWindowInsets() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.headerBar) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
