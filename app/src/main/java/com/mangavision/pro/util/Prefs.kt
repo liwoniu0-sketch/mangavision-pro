@@ -80,8 +80,8 @@ class Prefs(context: Context) {
     }
 
     fun saveCustomProviders(list: List<LlmProviders.Provider>) {
-        val arr = org.json.JSONArray()
-        list.forEach { arr.put(it.toJson()) }
+        // 用 Collection 构造器，避开 JSONArray.put 单参数重载在 Kotlin 下的歧义
+        val arr = org.json.JSONArray(list.map { it.toJson() })
         sp.edit().putString("custom_providers", arr.toString()).apply()
     }
 

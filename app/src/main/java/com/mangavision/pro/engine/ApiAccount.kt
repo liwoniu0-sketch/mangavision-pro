@@ -99,9 +99,8 @@ data class ApiAccount(
         }
 
         fun listToJson(list: List<ApiAccount>): String {
-            val arr = JSONArray()
-            list.forEach { arr.put(it.toJson()) }
-            return arr.toString()
+            // 用 Collection 构造器，避开 JSONArray.put 单参数重载在 Kotlin 下的歧义
+            return JSONArray(list.map { it.toJson() }).toString()
         }
 
         fun listFromJson(raw: String): List<ApiAccount> {
