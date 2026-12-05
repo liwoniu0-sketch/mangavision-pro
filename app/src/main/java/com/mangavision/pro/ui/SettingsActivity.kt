@@ -55,8 +55,24 @@ class SettingsActivity : AppCompatActivity() {
             insets
         }
 
-        loadAll()
-        wireEvents()
+        // 崩溃兜底：设置页任何初始化异常都不应让用户直接闪退，
+        // 而是把错误显示出来，便于定位（v4.4.0 递归闪退教训）。
+        try {
+            loadAll()
+        } catch (e: Throwable) {
+            val sw = java.io.StringWriter()
+            e.printStackTrace(java.io.PrintWriter(sw))
+            android.util.Log.e("SettingsActivity", "loadAll failed", e)
+            Toast.makeText(this, "初始化异常：${e.message}", Toast.LENGTH_LONG).show()
+            b.textTestResult.visibility = View.VISIBLE
+            b.textTestResult.text = "设置页初始化失败：\n${sw.toString().take(900)}"
+        }
+
+        try {
+            wireEvents()
+        } catch (e: Throwable) {
+            android.util.Log.e("SettingsActivity", "wireEvents failed", e)
+        }
     }
 
     // ============================================================

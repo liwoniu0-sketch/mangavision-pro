@@ -36,17 +36,22 @@ class Prefs(context: Context) {
         val list = ApiAccount.listFromJson(raw)
         if (list.isNotEmpty()) return list
 
-        // 迁移旧配置
-        val legacyUrl = llmUrl
-        val legacyKey = llmKey
+        // ⚠️ 迁移旧配置：必须直接读 SharedPreferences。
+        // 绝不能调用 llmUrl / llmKey / llmModel 这些 getter —— 它们内部会再调 accounts()，
+        // 造成无限递归直接 StackOverflowError 闪退（v4.4.0 事故）。
+        val legacyUrl = sp.getString("llm_url", "") ?: ""
+        val legacyKey = sp.getString("llm_key", "") ?: ""
+        val legacyModel = sp.getString("llm_model", "") ?: ""
+        val legacyProviderId = sp.getString("llm_provider_id", "deepseek") ?: "deepseek"
+
         if (legacyUrl.isNotBlank() && legacyKey.isNotBlank()) {
             val acc = ApiAccount(
                 id = "migrated_1",
-                providerId = providerId,
-                name = llmProvider.name,
+                providerId = legacyProviderId,
+                name = LlmProviders.byId(legacyProviderId).name,
                 endpoint = legacyUrl,
                 apiKey = legacyKey,
-                model = llmModel
+                model = legacyModel.ifBlank { "deepseek-chat" }
             )
             saveAccounts(listOf(acc))
             return listOf(acc)
