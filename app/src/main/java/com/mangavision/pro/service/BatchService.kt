@@ -152,6 +152,7 @@ class BatchService : Service() {
                 allowVertical = adv.verticalOutput,
                 minTextSize = adv.minFontSize,
                 maxTextSize = adv.maxFontSize,
+                minRenderSize = adv.minRenderTextSize.toFloat(),
                 padding = adv.textPadding
             ),
             ocrProvider = prefs.ocrProvider,

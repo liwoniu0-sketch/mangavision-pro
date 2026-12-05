@@ -54,6 +54,8 @@ data class AdvancedConfig(
     val autoRetryRounds: Int = 0,
     /** 输出清晰度：解码短边上限(像素)。2560=标准/4096=高清/8192=超清；越大越清晰但内存越高 */
     val maxShortSide: Int = 2560,
+    /** 译文最小渲染字号(px)，0=关闭。强制译文不小于此字号，即使超出原文字框。小字糊图填28~40 */
+    val minRenderTextSize: Int = 0,
 
     // ===== 渲染参数 =====
     /** 译文最小字号 */
@@ -91,6 +93,7 @@ data class AdvancedConfig(
         backoffAttempts = backoffAttempts.coerceIn(0, 100),
         autoRetryRounds = autoRetryRounds.coerceIn(0, 10),
         maxShortSide = maxShortSide.coerceIn(1280, 8192),
+        minRenderTextSize = minRenderTextSize.coerceIn(0, 200),
         minFontSize = minFontSize.coerceIn(6f, 500f),
         maxFontSize = maxFontSize.coerceIn(20f, 2000f),
         textPadding = textPadding.coerceIn(0f, 500f)
