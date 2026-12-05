@@ -38,14 +38,18 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(b.root)
         prefs = Prefs(this)
 
-        // 状态栏 inset
-        ViewCompat.setOnApplyWindowInsetsListener(b.scrollRoot) { v, insets ->
+                // 状态栏 inset 加到固定顶栏
+        ViewCompat.setOnApplyWindowInsetsListener(b.settingsHeader) { v, insets ->
             val bars = insets.getInsets(
-                WindowInsetsCompat.Type.statusBars() or
-                    WindowInsetsCompat.Type.navigationBars() or
-                    WindowInsetsCompat.Type.displayCutout()
+                WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(v.paddingLeft, bars.top, v.paddingRight, bars.bottom)
+            v.setPadding(v.paddingLeft, bars.top + 10, v.paddingRight, v.paddingBottom)
+            insets
+        }
+        // 导航栏 inset 加到 ScrollView 底部 padding
+        ViewCompat.setOnApplyWindowInsetsListener(b.scrollRoot) { v, insets ->
+            val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, nav.bottom)
             insets
         }
 
@@ -100,7 +104,40 @@ class SettingsActivity : AppCompatActivity() {
         b.textVersionInfo.text = "当前版本 v${BuildConfig.VERSION_NAME}"
     }
 
+    /** 快捷跳转：滚动到指定卡片 */
+    private fun scrollTo(tag: String) {
+        val target = when (tag) {
+            "cardModel" -> b.cardModel
+            "cardTranslate" -> b.cardTranslate
+            "cardOcr" -> b.cardOcr
+            "cardAdvanced" -> b.cardAdvanced
+            "cardAppearance" -> b.cardAppearance
+            "cardAbout" -> b.cardAbout
+            else -> return
+        }
+        // 让目标卡片停在顶栏下方
+        b.scrollRoot.post {
+            b.scrollRoot.smoothScrollTo(0, target.top - b.settingsHeader.height)
+        }
+    }
+
     private fun wireEvents() {
+        b.btnBack.setOnClickListener { finish() }
+
+        b.btnSaveTop.setOnClickListener { save() }
+
+        b.chipModel.setOnClickListener { scrollTo("cardModel") }
+
+        b.chipTranslate.setOnClickListener { scrollTo("cardTranslate") }
+
+        b.chipOcr.setOnClickListener { scrollTo("cardOcr") }
+
+        b.chipAdvanced.setOnClickListener { scrollTo("cardAdvanced") }
+
+        b.chipAppearance.setOnClickListener { scrollTo("cardAppearance") }
+
+        b.chipAbout.setOnClickListener { scrollTo("cardAbout") }
+
         b.btnLlmProvider.setOnClickListener { pickProvider() }
         b.btnModelPick.setOnClickListener { pickModel() }
         b.btnTranslateProvider.setOnClickListener { pickTranslate() }
