@@ -61,27 +61,33 @@ data class AdvancedConfig(
     /** 是否竖排输出 */
     val verticalOutput: Boolean = false
 ) {
-    /** 校验并钳制到安全范围，防止用户填出崩溃值 */
+    /**
+     * 校验并钳制到安全范围。
+     *
+     * v4.6.1 放宽：在不考虑额度/耗时的前提下，重试、token、预算、超时给到最宽泛范围。
+     * 仅保留"会真正导致本地崩溃或数学越界"的硬边界（字体、比例 0~1）。
+     * 注意：重试次数再高也受 overBudget() 总预算约束，放宽预算上限才能真正放开重试。
+     */
     fun sanitized(): AdvancedConfig = copy(
-        wholePageRetries = wholePageRetries.coerceIn(0, 5),
-        chunkRetries = chunkRetries.coerceIn(0, 5),
-        singleRetries = singleRetries.coerceIn(0, 5),
-        chunkSize = chunkSize.coerceIn(1, 30),
-        concurrency = concurrency.coerceIn(1, 10),
-        connectTimeoutSec = connectTimeoutSec.coerceIn(3, 60),
-        readTimeoutSec = readTimeoutSec.coerceIn(10, 300),
-        callTimeoutSec = callTimeoutSec.coerceIn(10, 360),
-        temperature = temperature.coerceIn(0.0, 1.5),
-        tokensPerBlock = tokensPerBlock.coerceIn(50, 1000),
-        maxTokensCeiling = maxTokensCeiling.coerceIn(512, 32000),
-        budgetPerBlockMs = budgetPerBlockMs.coerceIn(1000L, 30_000L),
-        budgetMinMs = budgetMinMs.coerceIn(10_000L, 600_000L),
-        budgetMaxMs = budgetMaxMs.coerceIn(budgetMinMs, 900_000L),
+        wholePageRetries = wholePageRetries.coerceIn(0, 100),
+        chunkRetries = chunkRetries.coerceIn(0, 100),
+        singleRetries = singleRetries.coerceIn(0, 100),
+        chunkSize = chunkSize.coerceIn(1, 500),
+        concurrency = concurrency.coerceIn(1, 64),
+        connectTimeoutSec = connectTimeoutSec.coerceIn(1, 3600),
+        readTimeoutSec = readTimeoutSec.coerceIn(1, 3600),
+        callTimeoutSec = callTimeoutSec.coerceIn(1, 7200),
+        temperature = temperature.coerceIn(0.0, 2.0),
+        tokensPerBlock = tokensPerBlock.coerceIn(50, 100_000),
+        maxTokensCeiling = maxTokensCeiling.coerceIn(512, 2_000_000),
+        budgetPerBlockMs = budgetPerBlockMs.coerceIn(1000L, 3_600_000L),
+        budgetMinMs = budgetMinMs.coerceIn(1000L, 86_400_000L),
+        budgetMaxMs = budgetMaxMs.coerceIn(budgetMinMs, 604_800_000L),
         wholePageAcceptRatio = wholePageAcceptRatio.coerceIn(0.0, 1.0),
-        backoffAttempts = backoffAttempts.coerceIn(0, 5),
-        minFontSize = minFontSize.coerceIn(6f, 40f),
-        maxFontSize = maxFontSize.coerceIn(20f, 200f),
-        textPadding = textPadding.coerceIn(0f, 30f)
+        backoffAttempts = backoffAttempts.coerceIn(0, 100),
+        minFontSize = minFontSize.coerceIn(6f, 500f),
+        maxFontSize = maxFontSize.coerceIn(20f, 2000f),
+        textPadding = textPadding.coerceIn(0f, 500f)
     )
 
     companion object {

@@ -335,6 +335,15 @@
             android:text="@string/btn_start_batch" />
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRetryAll"
+            style="@style/Btn.Secondary"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_retry_all_failed"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSettings"
             style="@style/Widget.MaterialComponents.Button.TextButton"
             android:layout_width="match_parent"
