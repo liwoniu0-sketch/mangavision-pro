@@ -103,6 +103,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editWholeRetries.setText(a.wholePageRetries.toString())
         b.editChunkRetries.setText(a.chunkRetries.toString())
         b.editSingleRetries.setText(a.singleRetries.toString())
+        b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -529,6 +530,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editWholeRetries.setText(a.wholePageRetries.toString())
         b.editChunkRetries.setText(a.chunkRetries.toString())
         b.editSingleRetries.setText(a.singleRetries.toString())
+        b.editAutoRetryRounds.setText(a.autoRetryRounds.toString())
         b.editConcurrency.setText(a.concurrency.toString())
         b.editChunkSize.setText(a.chunkSize.toString())
         b.editConnectTimeout.setText(a.connectTimeoutSec.toString())
@@ -561,6 +563,7 @@ class SettingsActivity : AppCompatActivity() {
             wholePageRetries = intOf(b.editWholeRetries, d.wholePageRetries),
             chunkRetries = intOf(b.editChunkRetries, d.chunkRetries),
             singleRetries = intOf(b.editSingleRetries, d.singleRetries),
+            autoRetryRounds = intOf(b.editAutoRetryRounds, d.autoRetryRounds),
             concurrency = intOf(b.editConcurrency, d.concurrency),
             chunkSize = intOf(b.editChunkSize, d.chunkSize),
             connectTimeoutSec = intOf(b.editConnectTimeout, d.connectTimeoutSec),

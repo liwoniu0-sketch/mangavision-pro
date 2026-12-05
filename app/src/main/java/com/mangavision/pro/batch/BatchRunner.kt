@@ -258,6 +258,12 @@ object BatchState {
 
     internal fun incSuccess() { totalSuccess++; notifyChanged() }
     internal fun incFailed() { totalFailed++; notifyChanged() }
+    /** 自动重试成功：失败数-1、成功数+1 */
+    internal fun markRecovered() {
+        if (totalFailed > 0) totalFailed--
+        totalSuccess++
+        notifyChanged()
+    }
     internal fun incSkipped() { totalSkipped++; notifyChanged() }
 
     private fun notifyChanged() {
@@ -336,7 +342,9 @@ class BatchRunner(
 
                 if (!outcome.success || outcome.output == null) {
                     // 重要：失败时仍会返回原图，不能当作空白页处理
-                    val msg = outcome.error ?: "处理失败"
+                    val baseMsg = outcome.error ?: "处理失败"
+                    val le = outcome.stats.lastError
+                    val msg = if (le.isNotBlank() && !baseMsg.contains(le)) "$baseMsg｜$le" else baseMsg
                     if (outcome.output != null) {
                         // 有输出（原图兜底）→ 仍然写入磁盘，用户至少拿到未损坏的图
                         val outUri0 = ImageScanner.createOutputFile(
@@ -457,10 +465,82 @@ class BatchRunner(
         if (BatchState.isCancelled()) {
             BatchState.setPhase(BatchState.Phase.CANCELLED, "已取消")
         } else {
+            // 零点击自动重试：按配置轮数对可恢复失败项自动重跑
+            val rounds = com.mangavision.pro.util.Prefs(context).advanced().autoRetryRounds
+            if (rounds > 0) autoRetryFailed(outRoot, rounds)
             BatchState.setPhase(
                 BatchState.Phase.DONE,
                 "完成：成功 ${BatchState.totalSuccess}，失败 ${BatchState.totalFailed}，跳过 ${BatchState.totalSkipped}"
             )
+        }
+    }
+
+    /**
+     * 批次结束后自动重试可恢复的失败项（零点击）。
+     * 复用当前 orchestrator/options/outRoot，逐轮进行；成功则修正计数并写盘。
+     */
+    private suspend fun autoRetryFailed(outRoot: DocumentFile, rounds: Int) {
+        for (round in 1..rounds) {
+            if (BatchState.isCancelled()) return
+            val failedIdx = BatchState.items.mapIndexedNotNull { i, it ->
+                if (it.state == com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED && it.retryable) i else null
+            }
+            if (failedIdx.isEmpty()) return
+            BatchState.setPhase(
+                BatchState.Phase.RUNNING,
+                "自动重试 第 ${round}/${rounds} 轮（${failedIdx.size} 张）"
+            )
+            for (index in failedIdx) {
+                if (BatchState.isCancelled()) return
+                val item = BatchState.itemAt(index) ?: continue
+                BatchState.updateItem(index) {
+                    it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.RUNNING, message = "自动重试中…${round}")
+                }
+                try {
+                    val bmp = com.mangavision.pro.util.BitmapLoader.loadSampled(context, item.uri)
+                    if (bmp == null) {
+                        BatchState.updateItem(index) { it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED, message = "加载失败") }
+                        continue
+                    }
+                    val outcome = orchestrator.processPage(bmp, options)
+                    bmp.recycle()
+                    if (outcome.success && outcome.output != null) {
+                        val outUri = ImageScanner.createOutputFile(
+                            context, outRoot, item.relativePath,
+                            subDir = BatchState.batchSubDir
+                        )
+                        val wrote = outUri != null && try {
+                            context.contentResolver.openOutputStream(outUri)?.use { os ->
+                                outcome.output.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os)
+                            } != null
+                        } catch (_: Exception) { false }
+                        outcome.output.recycle()
+                        if (wrote) {
+                            BatchState.updateItem(index) {
+                                it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.SUCCESS, message = "自动重试成功（第 ${round} 轮）")
+                            }
+                            BatchState.markRecovered()
+                        } else {
+                            BatchState.updateItem(index) {
+                                it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED, message = "写入失败", failKind = BatchState.FailKind.IO)
+                            }
+                        }
+                    } else {
+                        val le = outcome.stats.lastError
+                        val base = outcome.error ?: "处理失败"
+                        val msg = if (le.isNotBlank() && !base.contains(le)) "$base｜$le" else base
+                        BatchState.updateItem(index) {
+                            it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED, message = msg)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    BatchState.updateItem(index) {
+                        it.copy(state = com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED, message = e.message ?: "重试异常")
+                    }
+                }
+            }
         }
     }
 }

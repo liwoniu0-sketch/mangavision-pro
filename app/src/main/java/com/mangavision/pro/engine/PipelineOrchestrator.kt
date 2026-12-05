@@ -209,7 +209,11 @@ class PipelineOrchestrator(
                     output = safe,
                     boxes = boxes,
                     lang = lang,
-                    error = "翻译未成功（0/${blocks.size} 块）。请到设置页点『端到端链路诊断』查看具体原因",
+                    error = buildString {
+                        append("翻译未成功（0/${blocks.size} 块）")
+                        if (lastErr.isNotBlank()) append("：${lastErr}")
+                        else append("（无明确错误码，建议检查接口地址/密钥/模型名）")
+                    },
                     stats = PageOutcome.Stats(
                         detected = boxes.size,
                         blocks = blocks.size,
