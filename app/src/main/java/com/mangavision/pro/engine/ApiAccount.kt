@@ -35,6 +35,9 @@ data class ApiAccount(
             "${p.name} · ${model.ifBlank { "未设模型" }}"
         }
 
+    /** 规范化后的可用接口地址（自动补 /chat/completions 后缀） */
+    val resolvedEndpoint: String get() = normalizeEndpoint(endpoint)
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("providerId", providerId)
@@ -55,6 +58,45 @@ data class ApiAccount(
             model = o.optString("model", ""),
             enabled = o.optBoolean("enabled", true)
         )
+
+        /**
+         * 接口地址智能补全。
+         *
+         * 第三方中转通常只给到 base url：
+         *   输入 https://api.xxx.com           → https://api.xxx.com/v1/chat/completions
+         *   输入 https://api.xxx.com/v1        → https://api.xxx.com/v1/chat/completions
+         *   输入 https://api.xxx.com/v1/       → https://api.xxx.com/v1/chat/completions
+         *   输入 .../chat/completions          → 原样不变
+         *   输入 .../completions (非 chat)     → 原样不变（用户明确指定）
+         */
+        fun normalizeEndpoint(raw: String): String {
+            var s = raw.trim()
+            if (s.isEmpty()) return s
+
+            // 去掉末尾多余斜杠
+            while (s.endsWith("/")) s = s.dropLast(1)
+
+            // 已包含 chat/completions，直接用
+            if (s.contains("/chat/completions", ignoreCase = true)) return s
+
+            // 结尾是 /completions 或 /messages，视为用户已指定完整路径
+            if (s.endsWith("/completions", ignoreCase = true) ||
+                s.endsWith("/messages", ignoreCase = true)
+            ) return s
+
+            // 以 /v1 结尾 → 补 /chat/completions
+            if (Regex("""/v\d+(\.\d+)?$""").containsMatchIn(s)) {
+                return "$s/chat/completions"
+            }
+            // 以 /v1beta 之类结尾（Gemini 风格）
+            if (s.endsWith("/v1beta", ignoreCase = true) ||
+                s.endsWith("/v1alpha", ignoreCase = true)
+            ) {
+                return "$s/openai/chat/completions"
+            }
+            // 否则补 /v1/chat/completions
+            return "$s/v1/chat/completions"
+        }
 
         fun listToJson(list: List<ApiAccount>): String {
             val arr = JSONArray()

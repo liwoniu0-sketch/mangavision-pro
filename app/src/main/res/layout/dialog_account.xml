@@ -94,5 +94,20 @@
             android:text="从该服务商推荐列表填充"
             android:textColor="@color/brand_primary_dark"
             android:backgroundTint="@color/brand_primary_light" />
-    </LinearLayout>
+    <TextView
+
+        android:id="@+id/textProtocol"
+
+        style="@style/Text.Hint"
+
+        android:layout_width="match_parent"
+
+        android:layout_height="wrap_content"
+
+        android:text="协议：兼容 OpenAI  ·  地址会自动补全 /chat/completions"
+
+        android:layout_marginTop="12dp"
+
+        android:lineSpacingExtra="3dp" />
+</LinearLayout>
 </ScrollView>

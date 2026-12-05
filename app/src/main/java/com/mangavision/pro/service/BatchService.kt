@@ -138,10 +138,7 @@ class BatchService : Service() {
         val adv = prefs.advanced()
         val cfg = TranslateEngine.Config(
             targetIso = "zh-CN",
-            llmApiUrl = prefs.llmUrl,
-            llmApiKey = prefs.llmKey,
-            llmModel = prefs.llmModel,
-            useLlm = prefs.llmKey.isNotBlank() && prefs.llmUrl.isNotBlank(),
+            useLlm = prefs.accounts().any { it.isValid },
             provider = provider,
             relayUrl = prefs.relayUrl,
             adv = adv,

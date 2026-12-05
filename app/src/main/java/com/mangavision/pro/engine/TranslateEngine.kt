@@ -444,7 +444,7 @@ data class Config(
                     })
                 }.toString()
 
-                val raw = postJson(acc.endpoint, acc.apiKey, payload) ?: return@withAccounts null
+                val raw = postJson(acc.resolvedEndpoint, acc.apiKey, payload) ?: return@withAccounts null
                 val json = JSONObject(raw)
                 val choices = json.optJSONArray("choices") ?: return@withAccounts null
                 val msg = choices.optJSONObject(0)?.optJSONObject("message")
@@ -478,7 +478,7 @@ data class Config(
                     })
                 }.toString()
 
-                val raw = postJson(acc.endpoint, acc.apiKey, payload)
+                val raw = postJson(acc.resolvedEndpoint, acc.apiKey, payload)
                     ?: return@withAccounts null
                 val json = JSONObject(raw)
                 val choices = json.optJSONArray("choices") ?: return@withAccounts null

@@ -126,128 +126,6 @@
                 android:background="@drawable/bg_card_outline"
                 android:padding="16dp">
 
-                <TextView
-                    style="@style/Text.Section"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="🤖  大模型" />
-
-                <TextView
-                    style="@style/Text.Hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/settings_model_desc"
-                    android:layout_marginTop="4dp"
-                    android:layout_marginBottom="14dp" />
-
-                <TextView
-                    style="@style/Text.Caption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/settings_provider"
-                    android:layout_marginBottom="6dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnLlmProvider"
-                    style="@style/Btn.Neutral"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:text="@string/settings_provider"
-                    android:textSize="13sp"
-                    android:gravity="start|center_vertical"
-                    android:paddingStart="14dp" />
-
-                <TextView
-                    android:id="@+id/textProviderNote"
-                    style="@style/Text.Hint"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text=""
-                    android:layout_marginTop="5dp"
-                    android:layout_marginBottom="10dp" />
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/layoutApiUrl"
-                    style="@style/Til.Boxed"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="@string/llm_api_url"
-                    app:helperText="@string/llm_api_url_hint"
-                    app:helperTextEnabled="true"
-                    android:layout_marginBottom="10dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/editApiUrl"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textUri"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_primary" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/layoutApiKey"
-                    style="@style/Til.Boxed"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="@string/llm_api_key"
-                    app:helperText="@string/llm_api_key_hint"
-                    app:helperTextEnabled="true"
-                    app:endIconMode="password_toggle"
-                    android:layout_marginBottom="10dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/editApiKey"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textPassword"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_primary" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <TextView
-                    style="@style/Text.Caption"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/llm_model"
-                    android:layout_marginBottom="6dp" />
-
-                <!-- 模型名：始终可编辑，任何服务商都能自定义 -->
-                <com.google.android.material.textfield.TextInputLayout
-                    android:id="@+id/layoutModel"
-                    style="@style/Til.Boxed"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:hint="模型名称（可自由填写）">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/editModel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="text"
-                        android:textSize="12sp"
-                        android:textColor="@color/text_primary" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <!-- 快速填充推荐模型名 -->
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnModelPick"
-                    style="@style/Btn.Mini"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginTop="4dp"
-                    android:text="从推荐列表选择"
-                    android:textColor="@color/brand_primary_dark"
-                    android:backgroundTint="@color/brand_primary_light" />
-
-                <!-- ===== 多账户轮询 ===== -->
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/border"
-                    android:layout_marginTop="16dp"
-                    android:layout_marginBottom="14dp" />
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -259,7 +137,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="🔀  多 API 轮询" />
+                        android:text="🤖  大模型" />
 
                     <TextView
                         android:id="@+id/textAccountCount"
@@ -273,11 +151,11 @@
                     style="@style/Text.Hint"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="配置多个 Key 轮流使用，某个被限流(429)自动切下一个"
+                    android:text="每个账户独立保存地址/Key/模型，可配置多个轮流使用"
                     android:layout_marginTop="4dp"
-                    android:layout_marginBottom="10dp" />
+                    android:layout_marginBottom="12dp" />
 
-                <!-- 账户列表 -->
+                <!-- 账户列表（唯一数据源） -->
                 <LinearLayout
                     android:id="@+id/containerAccounts"
                     android:layout_width="match_parent"
@@ -292,6 +170,16 @@
                     android:layout_marginTop="8dp"
                     android:text="＋ 添加账户" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnManageProviders"
+                    style="@style/Btn.Neutral"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:text="⚙️ 管理服务商（自定义增删）"
+                    android:textSize="12sp" />
+
+                <!-- 调度策略 -->
                 <TextView
                     style="@style/Text.Caption"
                     android:layout_width="wrap_content"
@@ -317,9 +205,30 @@
                     android:layout_height="wrap_content"
                     android:text=""
                     android:layout_marginTop="5dp" />
+
+                <!-- 测试所有账户 -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnTestLlm"
+                    style="@style/Btn.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="12dp"
+                    android:text="🔌 测试所有账户连通性" />
+
+                <TextView
+                    android:id="@+id/textTestResult"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text=""
+                    android:textSize="11sp"
+                    android:textColor="@color/text_secondary"
+                    android:lineSpacingExtra="3dp"
+                    android:visibility="gone"
+                    android:background="@drawable/bg_chip_soft"
+                    android:padding="12dp"
+                    android:layout_marginTop="10dp" />
             </LinearLayout>
 
-            <!-- ========== 翻译策略 ========== -->
             <LinearLayout
                 android:id="@+id/cardTranslate"
                 android:layout_width="match_parent"
