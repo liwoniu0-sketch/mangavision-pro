@@ -224,6 +224,33 @@ object BatchState {
         notifyChanged()
     }
 
+    /**
+     * 从持久化快照恢复未完成任务（断点续传）。
+     * 恢复后处于 IDLE 态，等用户点「继续」才真正开跑。
+     */
+    fun restore(snap: BatchPersist.Snapshot) {
+        resetQuietly()
+        // items 与 scanItems 必须严格一一对应（索引对齐），否则续传会错乱。
+        // 用同一份过滤后的 pair：只保留源图 Uri 可解析的项。
+        val aligned = snap.items.mapNotNull { saved ->
+            val u = runCatching { Uri.parse(saved.uriString) }.getOrNull() ?: return@mapNotNull null
+            // 恢复时 RUNNING 视为 PENDING（上次可能被强杀，没跑完）
+            val st = if (saved.state == State.RUNNING) State.PENDING else saved.state
+            val status = ItemStatus(name = saved.displayName, relativePath = saved.relativePath,
+                state = st, message = saved.message, failKind = saved.failKind)
+            status to ImageScanner.Item(u, saved.displayName, saved.relativePath)
+        }
+        items = aligned.map { it.first }
+        scanItems = aligned.map { it.second }
+        outputRootUri = runCatching { Uri.parse(snap.outputRootUri) }.getOrNull()
+        outputRootName = snap.outputRootName
+        batchSubDir = snap.batchSubDir
+        batchId = snap.batchId
+        phase = Phase.IDLE
+        message = "已恢复 ${items.size} 张未完成任务"
+        notifyChanged()
+    }
+
     fun isPaused(): Boolean = paused.get()
     fun isCancelled(): Boolean = cancelled.get()
 
@@ -463,6 +490,9 @@ class BatchRunner(
                     )
                 }
                 BatchState.incFailed()
+            } finally {
+                // 每张处理完立即落盘快照，崩溃/被杀最多丢当前一张的进度
+                BatchPersist.save(context)
             }
         }
 
@@ -478,6 +508,8 @@ class BatchRunner(
                 "完成：成功 ${BatchState.totalSuccess}，失败 ${BatchState.totalFailed}，跳过 ${BatchState.totalSkipped}"
             )
         }
+        // 批次已结束：清除快照，下次进入不再提示续传
+        BatchPersist.clear(context)
     }
 
     /**

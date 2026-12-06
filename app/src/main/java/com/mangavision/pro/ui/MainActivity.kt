@@ -50,6 +50,9 @@ class MainActivity : AppCompatActivity() {
     private var downloadJob: Job? = null
     private var pendingVersion: String = ""
 
+    /** 断点续传：恢复的未完成批次快照 */
+    private var pendingSnapshot: com.mangavision.pro.batch.BatchPersist.Snapshot? = null
+
     /** 重试防重入：单条/批量重试期间为 true，杜绝重复点击重复烧额度 */
     private var retrying: Boolean = false
 
@@ -115,6 +118,7 @@ class MainActivity : AppCompatActivity() {
 
         setupListeners()
         refreshUi()
+        checkPendingBatch()
         checkUpdateOnLaunch()
     }
 
@@ -195,7 +199,13 @@ class MainActivity : AppCompatActivity() {
             pickOutput.launch(null)
         }
         binding.btnStart.setOnClickListener { startBatch() }
-        binding.btnRetryAll.setOnClickListener { retryAllFailed() }
+        binding.btnRetryAll.setOnClickListener {
+            if (pendingSnapshot != null && BatchState.phase == com.mangavision.pro.batch.BatchState.Phase.IDLE) {
+                resumeBatch()
+            } else {
+                retryAllFailed()
+            }
+        }
 
         binding.btnPause.setOnClickListener {
             when (BatchState.phase) {
@@ -431,6 +441,59 @@ class MainActivity : AppCompatActivity() {
 
     private var previewItems: List<BatchState.ItemStatus> = emptyList()
 
+    /**
+     * 启动时检测上次未完成的批次快照。
+     * 有则恢复到内存并弹提示；SUCCESS 项已在 loadPending 中自动清理。
+     */
+    private fun checkPendingBatch() {
+        val snap = com.mangavision.pro.batch.BatchPersist.loadPending(this) ?: return
+        pendingSnapshot = snap
+        com.mangavision.pro.batch.BatchState.restore(snap)
+        // 恢复导出目录
+        if (snap.outputRootUri.isNotBlank()) {
+            outputUri = runCatching { android.net.Uri.parse(snap.outputRootUri) }.getOrNull()
+            outputName = snap.outputRootName.ifBlank { "上次的文件夹" }
+            updateOutputLabel()
+        }
+        adapter.submit(com.mangavision.pro.batch.BatchState.items)
+        refreshUi()
+        AlertDialog.Builder(this)
+            .setTitle("发现未完成的汉化任务")
+            .setMessage("上次有 " + snap.items.size + " 张未完成（已完成的记录已自动清理，图片保留在文件夹）。\n\n点「继续」接着汉化这些图片。")
+            .setPositiveButton("继续") { _, _ -> resumeBatch() }
+            .setNegativeButton("稍后") { _, _ -> showToast("点列表下方的「继续未完成」可随时续传") }
+            .show()
+    }
+
+    /** 断点续传：用恢复的未完成项重建扫描结果并启动后台任务 */
+    private fun resumeBatch() {
+        val snap = pendingSnapshot ?: run {
+            // 若快照对象丢失，重新从磁盘读
+            com.mangavision.pro.batch.BatchPersist.loadPending(this).also { pendingSnapshot = it }
+        } ?: run { showToast("没有可续传的任务"); return }
+        val out = outputUri ?: runCatching { android.net.Uri.parse(snap.outputRootUri) }.getOrNull()
+        if (out == null) { showToast("请先重新选择导出文件夹"); pickOutput.launch(null); return }
+
+        // 从快照的未完成项重建 Item（含源图 Uri）
+        val restoredItems = com.mangavision.pro.batch.BatchState.items
+        if (restoredItems.isEmpty()) { showToast("没有可续传的任务"); return }
+        val sourceItems = com.mangavision.pro.batch.BatchState.scanItems
+        if (sourceItems.isEmpty()) { showToast("源图片信息丢失，请重新选择"); return }
+
+        val scan = com.mangavision.pro.batch.ImageScanner.ScanResult(
+            items = sourceItems,
+            rootUri = null,
+            rootName = snap.outputRootName,
+            isFolder = false,
+        )
+        previewItems = emptyList()
+        com.mangavision.pro.service.PendingScanHolder.put(scan)
+        com.mangavision.pro.batch.BatchState.setPhase(com.mangavision.pro.batch.BatchState.Phase.RUNNING, "续传中…")
+        com.mangavision.pro.service.BatchService.start(this, out)
+        refreshUi()
+        showToast("已开始续传 " + sourceItems.size + " 张")
+    }
+
     // ---------- 启动 ----------
 
     private fun startBatch() {
@@ -449,6 +512,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         previewItems = emptyList()
+        pendingSnapshot = null
+        com.mangavision.pro.batch.BatchPersist.clear(this)
         PendingScanHolder.put(scan)
         BatchState.start(scan, out, outputName)
         BatchService.start(this, out)
@@ -516,15 +581,23 @@ class MainActivity : AppCompatActivity() {
         binding.btnStart.isEnabled = hasItems && outputUri != null && !running
         binding.btnStart.alpha = if (binding.btnStart.isEnabled) 1f else 0.55f
 
-        // 批量重试按钮：仅在任务结束、存在可重试失败项、且当前无任务时显示
+        // 两种场景显示此按钮：① 恢复的未完成批次(续传) ② 任务结束后的可重试失败项
+        val isResumeState = pendingSnapshot != null &&
+            BatchState.phase == com.mangavision.pro.batch.BatchState.Phase.IDLE
         val failedRetryable = BatchState.items.count {
             it.state == com.mangavision.pro.batch.BatchState.ItemStatus.State.FAILED && it.retryable
         }
+        val pendingCount = BatchState.items.count {
+            it.state != com.mangavision.pro.batch.BatchState.ItemStatus.State.SUCCESS
+        }
         binding.btnRetryAll.visibility =
-            if (!running && !retrying && failedRetryable > 0) View.VISIBLE else View.GONE
+            if (!running && !retrying && (isResumeState || failedRetryable > 0)) View.VISIBLE else View.GONE
         binding.btnRetryAll.isEnabled = !retrying
-        binding.btnRetryAll.text =
+        binding.btnRetryAll.text = if (isResumeState) {
+            "继续未完成 ($pendingCount)"
+        } else {
             getString(com.mangavision.pro.R.string.btn_retry_all_failed) + " ($failedRetryable)"
+        }
     }
 
     private fun updateOutputLabel() {
