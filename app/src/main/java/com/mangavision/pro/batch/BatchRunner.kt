@@ -235,7 +235,7 @@ object BatchState {
         val aligned = snap.items.mapNotNull { saved ->
             val u = runCatching { Uri.parse(saved.uriString) }.getOrNull() ?: return@mapNotNull null
             // 恢复时 RUNNING 视为 PENDING（上次可能被强杀，没跑完）
-            val st = if (saved.state == State.RUNNING) State.PENDING else saved.state
+            val st = if (saved.state == ItemStatus.State.RUNNING) ItemStatus.State.PENDING else saved.state
             val status = ItemStatus(name = saved.displayName, relativePath = saved.relativePath,
                 state = st, message = saved.message, failKind = saved.failKind)
             status to ImageScanner.Item(u, saved.displayName, saved.relativePath)
