@@ -68,6 +68,10 @@ object BatchState {
     @Volatile var batchSubDir: String = ""
         private set
 
+    /** 是否多文件夹批次（导出时按 relativePath 建源文件夹子目录） */
+    @Volatile var multiFolderBatch: Boolean = false
+        private set
+
     @Volatile var totalSuccess: Int = 0
         private set
 
@@ -156,12 +160,19 @@ object BatchState {
         totalSkipped = 0
         outputRootUri = outRootUri
         outputRootName = outRootName
-        // 选文件夹 → 建"时间_文件夹名"单一子目录；多选 → 空，平铺根目录
-        batchSubDir = if (scan.isFolder) {
-            val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val safe = scan.rootName.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(50).ifBlank { "漫画" }
-            "${ts}_$safe"
-        } else ""
+        // 多文件夹：batchSubDir 只放时间戳，relativePath 已含源文件夹名前缀，
+        // createOutputFile 按 relativePath 建"源文件夹/"子目录 → 每个导入文件夹对应一个导出子目录。
+        // 单文件夹：建"时间_文件夹名"单一子目录；多选图片：空，平铺根目录。
+        val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+        batchSubDir = when {
+            scan.multiFolder -> ts
+            scan.isFolder -> {
+                val safe = scan.rootName.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(50).ifBlank { "漫画" }
+                ts + "_" + safe
+            }
+            else -> ""
+        }
+        multiFolderBatch = scan.multiFolder
         batchId = System.currentTimeMillis()  // 用于 UI 判断是不是新一批
         phase = Phase.RUNNING
         message = "准备中…"
@@ -179,6 +190,7 @@ object BatchState {
         totalSkipped = 0
         message = ""
         batchSubDir = ""
+        multiFolderBatch = false
         phase = Phase.IDLE
     }
 
@@ -245,6 +257,7 @@ object BatchState {
         outputRootUri = runCatching { Uri.parse(snap.outputRootUri) }.getOrNull()
         outputRootName = snap.outputRootName
         batchSubDir = snap.batchSubDir
+        multiFolderBatch = snap.multiFolder
         batchId = snap.batchId
         phase = Phase.IDLE
         message = "已恢复 ${items.size} 张未完成任务"
@@ -381,7 +394,8 @@ class BatchRunner(
                         // 有输出（原图兜底）→ 仍然写入磁盘，用户至少拿到未损坏的图
                         val outUri0 = ImageScanner.createOutputFile(
                             context, outRoot, item.relativePath,
-                            subDir = BatchState.batchSubDir
+                            subDir = BatchState.batchSubDir,
+                            keepSubDirs = BatchState.multiFolderBatch
                         )
                         if (outUri0 != null) {
                             try {
@@ -417,7 +431,8 @@ class BatchRunner(
                 // ===== 3. 立即写盘（保持相对目录结构） =====
                 val outUri = ImageScanner.createOutputFile(
                     context, outRoot, item.relativePath,
-                    subDir = BatchState.batchSubDir
+                    subDir = BatchState.batchSubDir,
+                    keepSubDirs = BatchState.multiFolderBatch
                 )
                 if (outUri == null) {
                     BatchState.updateItem(index) {
@@ -544,7 +559,8 @@ class BatchRunner(
                     if (outcome.success && outcome.output != null) {
                         val outUri = ImageScanner.createOutputFile(
                             context, outRoot, item.relativePath,
-                            subDir = BatchState.batchSubDir
+                            subDir = BatchState.batchSubDir,
+                            keepSubDirs = BatchState.multiFolderBatch
                         )
                         val wrote = outUri != null && try {
                             context.contentResolver.openOutputStream(outUri)?.use { os ->

@@ -41,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     private var outputUri: Uri? = null
     private var outputName: String = ""
 
+    /** 多文件夹导入：累积选择的文件夹 Uri（逐个添加） */
+    private val selectedFolderUris: MutableList<Uri> = mutableListOf()
+
     private val uiHandler = Handler(Looper.getMainLooper())
     private var refreshPending = false
 
@@ -63,7 +66,8 @@ class MainActivity : AppCompatActivity() {
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         persistPermission(uri)
-        doScanFolder(uri)
+        if (!selectedFolderUris.contains(uri)) selectedFolderUris.add(uri)
+        doScanFolders(selectedFolderUris)
     }
 
     private val pickImages = registerForActivityResult(
@@ -71,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@registerForActivityResult
         uris.forEach { persistPermission(it) }
+        selectedFolderUris.clear()
         doScanMultiple(uris)
     }
 
@@ -181,6 +186,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnPickFolder.setOnClickListener {
             if (isBusy()) return@setOnClickListener
             pickFolder.launch(null)
+        }
+        binding.btnClearFolders.setOnClickListener {
+            if (isBusy()) return@setOnClickListener
+            selectedFolderUris.clear()
+            scanResult = null
+            BatchState.reset()
+            adapter.submit(emptyList())
+            refreshUi()
+            showToast("已清空所选文件夹")
         }
         binding.btnPickImages.setOnClickListener {
             if (isBusy()) return@setOnClickListener
@@ -399,6 +413,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 多文件夹扫描：逐个添加后一次性扫描全部 */
+    private fun doScanFolders(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        showToast("正在扫描 ${uris.size} 个文件夹…")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                ImageScanner.scanFolders(this@MainActivity, uris)
+            }
+            applyScanResult(result)
+        }
+    }
+
     private fun doScanMultiple(uris: List<Uri>) {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -429,6 +455,7 @@ class MainActivity : AppCompatActivity() {
 
         val msg = buildString {
             append("已载入 ${result.items.size} 张图片")
+            if (result.multiFolder) append("（来自 ${selectedFolderUris.size} 个文件夹）")
             if (result.truncated) append("（已达数量上限）")
         }
         showToast(msg)
