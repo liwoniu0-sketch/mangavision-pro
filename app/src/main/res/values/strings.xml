@@ -3,7 +3,8 @@
     <string name="app_name">漫画汉化 Pro</string>
 
     <!-- ===== 主界面 ===== -->
-    <string name="btn_pick_folder">选择文件夹</string>
+    <string name="btn_pick_folder">＋添加文件夹</string>
+    <string name="btn_clear_folders">清空</string>
     <string name="btn_pick_images">多选图片</string>
     <string name="btn_start_batch">开始批量汉化</string>
     <string name="btn_pause">暂停</string>

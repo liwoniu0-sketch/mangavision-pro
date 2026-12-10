@@ -322,8 +322,17 @@
                 android:layout_width="0dp"
                 android:layout_height="48dp"
                 android:layout_weight="1"
-                android:layout_marginStart="10dp"
+                android:layout_marginStart="8dp"
                 android:text="@string/btn_pick_images" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClearFolders"
+                style="@style/Btn.Neutral"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="0.6"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_clear_folders" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton

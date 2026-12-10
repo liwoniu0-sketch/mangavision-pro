@@ -32,7 +32,8 @@ object BatchPersist {
         val outputRootUri: String,
         val outputRootName: String,
         val batchSubDir: String,
-        val batchId: Long
+        val batchId: Long,
+        val multiFolder: Boolean = false
     )
 
     private fun file(context: Context) = File(context.filesDir, FILE_NAME)
@@ -58,6 +59,7 @@ object BatchPersist {
                 put("outName", BatchState.outputRootName)
                 put("subDir", BatchState.batchSubDir)
                 put("batchId", BatchState.batchId)
+                put("multiFolder", BatchState.multiFolderBatch)
             }
             file(context).writeText(root.toString(), Charsets.UTF_8)
         } catch (_: Exception) {}
@@ -97,7 +99,8 @@ object BatchPersist {
                 outputRootUri = root.optString("outUri", ""),
                 outputRootName = root.optString("outName", ""),
                 batchSubDir = root.optString("subDir", ""),
-                batchId = root.optLong("batchId", 0L)
+                batchId = root.optLong("batchId", 0L),
+                multiFolder = root.optBoolean("multiFolder", false)
             )
         } catch (_: Exception) { null }
     }

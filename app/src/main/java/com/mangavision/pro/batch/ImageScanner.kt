@@ -50,7 +50,9 @@ object ImageScanner {
         val rootName: String,
         val isFolder: Boolean,
         val skipped: Int = 0,
-        val truncated: Boolean = false
+        val truncated: Boolean = false,
+        /** 多文件夹批次：relativePath 已含源文件夹名前缀，按相对路径建子目录，不用单一 batchSubDir */
+        val multiFolder: Boolean = false
     )
 
     /**
@@ -122,6 +124,41 @@ object ImageScanner {
     }
 
     /**
+     * 扫描多个文件夹：逐个复用 scanFolder，给每张图的 relativePath 前缀加"源文件夹名"，
+     * 这样导出时 createOutputFile 按 relativePath 的目录结构自动为每个源文件夹建对应子目录，
+     * 且同名图片不会互相覆盖。
+     */
+    fun scanFolders(context: Context, treeUris: List<Uri>): ScanResult {
+        val all = mutableListOf<Item>()
+        var skipped = 0
+        var truncated = false
+        val names = mutableSetOf<String>()
+        for (uri in treeUris) {
+            val one = scanFolder(context, uri)
+            val baseName = one.rootName.replace(Regex("[/\\\\:*?\"<>|]"), "_").take(46).ifBlank { "文件夹" }
+            var folderName = baseName
+            var suffix = 2
+            while (names.contains(folderName)) { folderName = baseName + "_" + suffix; suffix++ }
+            names.add(folderName)
+            for (src in one.items) {
+                val prefixed = folderName + "/" + src.relativePath
+                all.add(src.copy(relativePath = prefixed))
+            }
+            skipped += one.skipped
+            if (one.truncated) truncated = true
+        }
+        return ScanResult(
+            items = all,
+            rootUri = null,
+            rootName = "多文件夹(" + treeUris.size + ")",
+            isFolder = true,
+            skipped = skipped,
+            truncated = truncated,
+            multiFolder = true
+        )
+    }
+
+    /**
      * 处理多选图片。
      *
      * @param uris 用户多选的图片 URI 列表
@@ -160,7 +197,8 @@ object ImageScanner {
         outRoot: DocumentFile,
         relativePath: String,
         mimeType: String = "image/png",
-        subDir: String = ""
+        subDir: String = "",
+        keepSubDirs: Boolean = false
     ): Uri? {
         return try {
             var dir = outRoot
@@ -174,6 +212,23 @@ object ImageScanner {
                     existing != null && existing.isDirectory -> existing
                     existing != null -> return null
                     else -> dir.createDirectory(subDir) ?: return null
+                }
+                if (keepSubDirs) {
+                    // 多文件夹：relativePath 已含"源文件夹名/...",按 / 逐级建目录，
+                    // 实现"每个导入文件夹对应一个导出子目录"
+                    val segs = relativePath.split('/').filter { it.isNotEmpty() }
+                    if (segs.isEmpty()) return null
+                    for (i in 0 until segs.size - 1) {
+                        val ex = dir.findFile(segs[i])
+                        dir = when {
+                            ex != null && ex.isDirectory -> ex
+                            ex != null -> return null
+                            else -> dir.createDirectory(segs[i]) ?: return null
+                        }
+                    }
+                    val fileName = segs.last().substringBeforeLast('.') + ".png"
+                    dir.findFile(fileName)?.delete()
+                    return dir.createFile(mimeType, fileName)?.uri
                 }
                 val flatName = relativePath.replace('/', '_').substringBeforeLast('.') + ".png"
                 dir.findFile(flatName)?.delete()

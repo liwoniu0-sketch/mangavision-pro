@@ -120,7 +120,8 @@ class SingleRetryRunner(private val context: Context) {
                 // 写盘（覆盖旧文件）
                 val outUri = ImageScanner.createOutputFile(
                     context, outRoot, item.relativePath,
-                    subDir = BatchState.batchSubDir
+                    subDir = BatchState.batchSubDir,
+                    keepSubDirs = BatchState.multiFolderBatch
                 )
                 if (outUri == null) {
                     BatchState.updateItem(index) {
