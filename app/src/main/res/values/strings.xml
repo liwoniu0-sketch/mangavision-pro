@@ -98,6 +98,7 @@
     <string name="adv_min_font">最小字号</string>
     <string name="adv_max_font">最大字号</string>
     <string name="adv_padding">气泡内边距</string>
+    <string name="adv_allow_cleartext">允许局域网明文 HTTP（http://）</string>
     <string name="adv_prefer_whole">优先整页批量（推荐开）</string>
     <string name="adv_backoff">限流时退避重试</string>
     <string name="adv_preset">快速预设</string>

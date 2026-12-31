@@ -57,7 +57,7 @@ class TranslateEngine {
     private var cachedKey: String = ""
 
     private fun clientFor(adv: AdvancedConfig): OkHttpClient {
-        val key = "${adv.connectTimeoutSec}/${adv.readTimeoutSec}/${adv.callTimeoutSec}"
+        val key = "${adv.connectTimeoutSec}/${adv.readTimeoutSec}/${adv.callTimeoutSec}/${adv.allowCleartextHttp}"
         cachedClient?.let { if (cachedKey == key) return it }
         val c = OkHttpClient.Builder()
             .connectTimeout(adv.connectTimeoutSec.toLong(), TimeUnit.SECONDS)
@@ -65,6 +65,13 @@ class TranslateEngine {
             .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(adv.callTimeoutSec.toLong(), TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
+            .addInterceptor { chain ->
+                val request = chain.request()
+                if (!adv.allowCleartextHttp && request.url.scheme.equals("http", ignoreCase = true)) {
+                    throw java.io.IOException("已关闭「允许局域网明文 HTTP」：仅允许 https:// 请求")
+                }
+                chain.proceed(request)
+            }
             .build()
         cachedClient = c
         cachedKey = key
@@ -770,6 +777,7 @@ data class Config(
     fun probeLlm(cfg: Config): ProbeResult {
         val accs = cfg.effectiveAccounts()
         if (accs.isEmpty()) return ProbeResult("AI 大模型", false, 0, error = "没有可用的账户（请检查地址/Key/模型）")
+        currentAdv = cfg.adv.sanitized()
         
         val t0 = System.currentTimeMillis()
         return try {

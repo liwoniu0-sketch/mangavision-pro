@@ -42,6 +42,8 @@ data class AdvancedConfig(
     val wholePageAcceptRatio: Double = 0.8,
 
     // ===== 功能开关 =====
+    /** 允许局域网明文 HTTP（http://）请求，关闭后仅允许 https:// */
+    val allowCleartextHttp: Boolean = true,
     /** 是否翻译拟声词 */
     val translateSfx: Boolean = false,
     /** 是否启用整页优先（关闭则直接分片） */

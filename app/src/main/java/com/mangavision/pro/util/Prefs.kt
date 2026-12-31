@@ -156,6 +156,7 @@ class Prefs(context: Context) {
             wholePageAcceptRatio = sp.getFloat(
                 "adv_accept_ratio", d.wholePageAcceptRatio.toFloat()
             ).toDouble(),
+            allowCleartextHttp = sp.getBoolean("adv_allow_cleartext", d.allowCleartextHttp),
             translateSfx = sp.getBoolean("adv_translate_sfx", d.translateSfx),
             preferWholePage = sp.getBoolean("adv_prefer_whole", d.preferWholePage),
             backoffOnRateLimit = sp.getBoolean("adv_backoff", d.backoffOnRateLimit),
@@ -190,6 +191,7 @@ class Prefs(context: Context) {
             .putLong("adv_budget_min", s.budgetMinMs)
             .putLong("adv_budget_max", s.budgetMaxMs)
             .putFloat("adv_accept_ratio", s.wholePageAcceptRatio.toFloat())
+            .putBoolean("adv_allow_cleartext", s.allowCleartextHttp)
             .putBoolean("adv_translate_sfx", s.translateSfx)
             .putBoolean("adv_prefer_whole", s.preferWholePage)
             .putBoolean("adv_backoff", s.backoffOnRateLimit)

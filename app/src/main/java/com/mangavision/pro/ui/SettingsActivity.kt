@@ -117,6 +117,7 @@ class SettingsActivity : AppCompatActivity() {
         b.editBudgetMax.setText(a.budgetMaxMs.toString())
         b.checkPreferWhole.isChecked = a.preferWholePage
         b.checkBackoff.isChecked = a.backoffOnRateLimit
+        b.checkAllowCleartext.isChecked = a.allowCleartextHttp
 
         // 外观
         b.checkVertical.isChecked = a.verticalOutput
@@ -583,6 +584,7 @@ class SettingsActivity : AppCompatActivity() {
             budgetMaxMs = longOf(b.editBudgetMax, d.budgetMaxMs),
             preferWholePage = b.checkPreferWhole.isChecked,
             backoffOnRateLimit = b.checkBackoff.isChecked,
+            allowCleartextHttp = b.checkAllowCleartext.isChecked,
             verticalOutput = b.checkVertical.isChecked,
             translateSfx = b.checkSfx.isChecked,
             minFontSize = floatOf(b.editMinFont, d.minFontSize),
