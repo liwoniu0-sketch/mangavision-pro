@@ -9,3 +9,5 @@ captures/
 .cxx/
 *.apk
 !app/build/outputs/apk/release/*.apk
+*.jks
+*.keystore

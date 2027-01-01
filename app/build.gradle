@@ -22,12 +22,14 @@ android {
 
     signingConfigs {
         release {
-            // 规范强制：复用固化的 mangavision-release.jks，不得临时生成
-            def keystoreFile = file("../mangavision-release.jks")
-            storeFile keystoreFile
-            storePassword "REDACTED"
-            keyAlias "mangavision"
-            keyPassword "REDACTED"
+            // 签名密钥与密码由环境变量 / GitHub Secrets 注入，禁止入库
+            def keystorePath = System.getenv("MV_KEYSTORE_FILE")
+            if (keystorePath != null && !keystorePath.isEmpty()) {
+                storeFile file(keystorePath)
+            }
+            storePassword System.getenv("MV_KEYSTORE_PASSWORD") ?: ""
+            keyAlias System.getenv("MV_KEY_ALIAS") ?: "mangavision"
+            keyPassword System.getenv("MV_KEY_PASSWORD") ?: ""
         }
     }
 

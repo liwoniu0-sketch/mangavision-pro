@@ -31,13 +31,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Verify Keystore
+      - name: Decode Keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.MV_KEYSTORE_BASE64 }}
+          MV_KEYSTORE_PASSWORD: ${{ secrets.MV_KEYSTORE_PASSWORD }}
+          MV_KEY_PASSWORD: ${{ secrets.MV_KEY_PASSWORD }}
+          MV_KEY_ALIAS: ${{ secrets.MV_KEY_ALIAS }}
         run: |
-          if [ ! -f mangavision-release.jks ]; then
-            echo "::error::签名证书 mangavision-release.jks 缺失，禁止构建"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::缺少 secrets.MV_KEYSTORE_BASE64，禁止构建"
             exit 1
           fi
-          keytool -list -keystore mangavision-release.jks -storepass "REDACTED" -alias "mangavision"
+          mkdir -p "$RUNNER_TEMP/mv-sign"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/mv-sign/release.jks"
+          echo "MV_KEYSTORE_FILE=$RUNNER_TEMP/mv-sign/release.jks" >> "$GITHUB_ENV"
+          echo "MV_KEYSTORE_PASSWORD=$MV_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MV_KEY_PASSWORD=$MV_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "MV_KEY_ALIAS=$MV_KEY_ALIAS" >> "$GITHUB_ENV"
+
+      - name: Verify Keystore
+        run: |
+          keytool -list -keystore "$MV_KEYSTORE_FILE" -storepass "REDACTED" -alias "$MV_KEY_ALIAS"
           echo "签名证书校验通过"
 
       - name: Build Release APK
@@ -62,6 +76,10 @@ jobs:
           $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs "$APK" | tee certs.txt
           echo "--- 签名指纹 ---"
           grep -i "SHA-256" certs.txt || true
+          if ! grep -qi "fae1ff8245d40efa813106db7bd6d0ba05f6c2463bb8924e3d8d5c2520fc245e" certs.txt; then
+            echo "::error::签名指纹与固化基准不一致，禁止发布"
+            exit 1
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
