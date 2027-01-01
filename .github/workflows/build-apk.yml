@@ -51,7 +51,7 @@ jobs:
 
       - name: Verify Keystore
         run: |
-          keytool -list -keystore "$MV_KEYSTORE_FILE" -storepass "REDACTED" -alias "$MV_KEY_ALIAS"
+          keytool -list -keystore "$MV_KEYSTORE_FILE" -storepass "$MV_KEYSTORE_PASSWORD" -alias "$MV_KEY_ALIAS"
           echo "签名证书校验通过"
 
       - name: Build Release APK
