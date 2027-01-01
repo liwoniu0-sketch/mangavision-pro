@@ -488,13 +488,20 @@ data class Config(
                 val raw = postJson(acc.resolvedEndpoint, acc.apiKey, payload)
                     ?: return@withAccounts null
                 val json = JSONObject(raw)
-                val choices = json.optJSONArray("choices") ?: return@withAccounts null
-                val msg = choices.optJSONObject(0)?.optJSONObject("message")
-                    ?: return@withAccounts null
-                msg.optString("content", "").trim()
-                    .removeSurrounding("\"")
-                    .takeIf { it.isNotEmpty() }
+                val choices = json.optJSONArray("choices")
+                val msg = choices?.optJSONObject(0)?.optJSONObject("message")
+                if (choices == null || msg == null) {
+                    lastError = "响应格式异常：缺少 choices/message"
+                    return@withAccounts null
+                }
+                val content = msg.optString("content", "").trim().removeSurrounding("\"")
+                if (content.isEmpty()) {
+                    lastError = "模型返回空内容（finish_reason=" + choices.optJSONObject(0)?.optString("finish_reason") + "）"
+                    return@withAccounts null
+                }
+                content
             } catch (e: Exception) {
+                lastError = "解析异常: " + (e.message ?: e.javaClass.simpleName)
                 null
             }
         }
@@ -746,7 +753,12 @@ data class Config(
             val t0 = System.currentTimeMillis()
             val single = callLlmSingle("こんにちは", Lang.JAPANESE, cfg, promptSingle(Lang.JAPANESE))
             sb.append("2. 单条：")
-            sb.append(if (!single.isNullOrBlank()) "✅ $single" else "❌ 失败")
+            if (!single.isNullOrBlank()) {
+                sb.append("✅ $single")
+            } else {
+                sb.append("❌ 失败")
+                if (lastError.isNotBlank()) sb.append("（").append(lastError).append("）")
+            }
             sb.append("  (${System.currentTimeMillis() - t0}ms)\n")
 
             val testBatch = listOf("こんにちは", "ありがとう", "さようなら")
@@ -755,6 +767,7 @@ data class Config(
             sb.append("3. 批量（3条）：")
             if (br == null) {
                 sb.append("❌ 解析失败（会降级逐条）")
+                if (lastError.isNotBlank()) sb.append("：").append(lastError)
             } else {
                 sb.append("✅ 成功 ${br.count { !it.isNullOrBlank() }}/3")
             }
@@ -787,7 +800,7 @@ data class Config(
                 val used = cfg.effectiveAccounts().firstOrNull()?.model ?: cfg.llmModel
                 ProbeResult("AI 大模型 ($used)", true, cost, sample = r.take(60))
             }
-            else ProbeResult("AI 大模型", false, cost, error = "无有效返回")
+            else ProbeResult("AI 大模型", false, cost, error = lastError.ifBlank { "无有效返回" })
         } catch (e: Exception) {
             ProbeResult("AI 大模型", false, System.currentTimeMillis() - t0, error = e.message ?: "异常")
         }

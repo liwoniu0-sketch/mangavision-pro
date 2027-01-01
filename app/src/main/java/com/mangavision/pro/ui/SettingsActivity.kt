@@ -564,9 +564,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun floatOf(edit: android.widget.EditText, def: Float): Float =
         edit.text?.toString()?.trim()?.toFloatOrNull() ?: def
 
-    private fun save() {
+    private fun collectAdvanced(): AdvancedConfig {
         val d = AdvancedConfig.DEFAULT
-        val adv = AdvancedConfig(
+        return AdvancedConfig(
             wholePageRetries = intOf(b.editWholeRetries, d.wholePageRetries),
             chunkRetries = intOf(b.editChunkRetries, d.chunkRetries),
             singleRetries = intOf(b.editSingleRetries, d.singleRetries),
@@ -591,7 +591,10 @@ class SettingsActivity : AppCompatActivity() {
             maxFontSize = floatOf(b.editMaxFont, d.maxFontSize),
             textPadding = floatOf(b.editPadding, d.textPadding)
         )
+    }
 
+    private fun save() {
+        val adv = collectAdvanced()
         prefs.saveAdvanced(adv)
         prefs.saveAccounts(accountList)
         prefs.rotationPolicyId = rotation.id
@@ -612,7 +615,7 @@ class SettingsActivity : AppCompatActivity() {
         useLlm = true,
         provider = selectedTranslate,
         relayUrl = b.editRelay.text?.toString()?.trim() ?: "",
-        adv = prefs.advanced(),
+        adv = collectAdvanced(),
         accounts = accountList.toList(),
         rotation = rotation
     )
@@ -642,12 +645,13 @@ class SettingsActivity : AppCompatActivity() {
                             useLlm = true,
                             accounts = listOf(acc),
                             rotation = RotationPolicy.FAILOVER,
-                            adv = prefs.advanced()
+                            adv = collectAdvanced()
                         )
                     )
                 }
                 sb.append(if (r.success) "✅ " else "❌ ")
                 sb.append("${i + 1}. ${acc.label}\n")
+                sb.append("    ").append(acc.resolvedEndpoint).append("\n")
                 sb.append("    ").append(acc.model).append("  ").append(r.latencyMs).append("ms")
                 if (r.success) sb.append("\n    ").append(r.sample.take(40))
                 else sb.append("\n    ").append(r.error)
